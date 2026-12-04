@@ -5,7 +5,7 @@ import shutil
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-PREFIXES = ("wg", "dc", "gc", "bend", "rr")
+PREFIXES = ("wg", "dc", "gc", "bend", "rr", "mmi")
 
 
 class PhotonicComponent(ABC):
@@ -20,8 +20,8 @@ class PhotonicComponent(ABC):
 	def create(cls, folder: Path) -> "PhotonicComponent":
 		name = folder.name.casefold()
 		kind = {"wg": waveguide, "dc": directional_coupler, "gc": grating_coupler, "bend": bend_90,
-				"rr": compound_ring}[
-			"bend" if name.startswith("bend") else name[:2]]
+				"rr": compound_ring, "mmi": mmi}[
+			next(p for p in PREFIXES if name.startswith(p))]
 		return kind(folder)
 
 	@classmethod
@@ -161,6 +161,11 @@ class bend_90(_spar_component):
 		for old in dest.glob("*.svg"):                      # the MMI icon that came with the template
 			old.unlink()
 		shutil.copy2(icon, dest / f"{self.name}.svg")
+
+
+class mmi(_spar_component):
+	"""1x2 MMI as a 3-port S-parameter element: opt_1 input, opt_2 / opt_3 outputs."""
+	TEMPLATES = {"spar_fixed": "mmi_1x2_strip_te_c"}
 
 
 class compound_ring(PhotonicComponent):
