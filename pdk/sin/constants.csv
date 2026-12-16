@@ -14,6 +14,10 @@ wg_radius,110.0,um,Bend radius = footprint of the Euler bends (p = 0.5) used in 
 wg_radius_min,40.0,um,Smallest allowed local bend radius (task 8: radiation 0.14 dB/cm at 75 um; a 110 um Euler bend reaches 77.7 um in its middle)
 metal_route_width,10.0,um,Default width of METAL routing (ASSUMED demo value)
 fiber_pitch,127.0,um,Fibre-array pitch at the chip facets
+dc_gap,1.0,um,Directional coupler: edge-to-edge gap in the straight section (task 10: = drc_wg_min_space; dn(g) = 0.0278 exp(-g / 0.321 um))
+dc_port_separation,20.0,um,Directional coupler: centre-to-centre arm separation at the ports (ASSUMED; revisit with the heater crosstalk study, task 18)
+dc_s_bend_length,100.0,um,Directional coupler: length of each S-bend (tightest radius ~177 um)
+dc_length,166.0,um,Directional coupler: straight coupled length for 50:50 at 928 nm (task 10: L50 = 191.1 um from the supermodes minus 2 x 12.6 um for the S-bends; to be checked with EME/FDTD in task 11)
 drc_wg_min_width,0.8,um,DRC: minimum WG width (ASSUMED demo value)
 drc_wg_min_space,1.0,um,DRC: minimum WG gap (ASSUMED demo value; couplers in this weakly confining stack use gaps of a few um)
 drc_heater_min_width,2.0,um,DRC: minimum HEATER width (ASSUMED demo value)
