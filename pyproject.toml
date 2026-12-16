@@ -13,3 +13,8 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+sim = [
+    "tidy3d>=2.13.0",
+]

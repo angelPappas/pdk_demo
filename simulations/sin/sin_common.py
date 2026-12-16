@@ -1,0 +1,210 @@
+"""
+Shared definitions for the SiN double-stripe simulations (Tidy3D).
+
+Stack (all values from pdk/sin/constants.csv, the single source of truth):
+
+    Si substrate
+    SiO2 bottom oxide          BOX_T
+    SiN lower stripe           SIN_T
+    SiO2 between the stripes   SIN_GAP
+    SiN upper stripe           SIN_T
+    SiO2 top cladding          CLAD_T  (heater height)
+
+Coordinates (Tidy3D units: um):
+    x = propagation, y = lateral (width), z = vertical.
+    z = 0 is the middle of the oxide between the two stripes, so the core is symmetric about z = 0.
+
+Run the scripts in this folder from the repository root, e.g.
+    uv run --group sim python -m simulations.sin.<script>
+
+Mode solving (FDE) runs locally and costs no FlexCredits. Only FDTD / EME jobs submitted
+with td.web.run() use credits.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import tidy3d as td
+from tidy3d.plugins.mode import ModeSolver
+
+from pdk.sin.constants import CONSTANTS
+
+# ----------------------------------------------------------------------------------
+# Stack and design values (um)
+# ----------------------------------------------------------------------------------
+WAVELENGTH = CONSTANTS["wavelength"]          # 0.928
+WG_WIDTH = CONSTANTS["wg_width"]              # stripe width (baseline 1.0)
+SIN_T = CONSTANTS["sin_thickness"]            # each stripe (baseline 0.065)
+SIN_GAP = CONSTANTS["sin_gap"]                # oxide between stripes (baseline 0.25)
+BOX_T = CONSTANTS["box_thickness"]            # bottom oxide (placeholder 8)
+CLAD_T = CONSTANTS["top_cladding_thickness"]  # top cladding (placeholder 8)
+
+# Thermo-optic coefficients (1/K), approximate literature values near 1 um.
+# Used later for the heater simulations (task 17).
+DNDT_SIN = 2.45e-5
+DNDT_SIO2 = 0.95e-5
+
+# ----------------------------------------------------------------------------------
+# Materials (Tidy3D material library, dispersive)
+# ----------------------------------------------------------------------------------
+SIN = td.material_library["Si3N4"]["Luke2015PMLStable"]   # stoichiometric LPCVD SiN
+SIO2 = td.material_library["SiO2"]["Palik_NoLoss"]       # lossless; the Horiba fit has k ~ 4e-4 at 928 nm, unphysical for silica
+SI = td.material_library["cSi"]["Green2008"]                # absorbing at 928 nm
+
+
+def freq(wavelength: float = WAVELENGTH) -> float:
+    """Frequency (Hz) of a vacuum wavelength in um."""
+    return td.C_0 / wavelength
+
+
+def index(medium: td.Medium, wavelength: float = WAVELENGTH) -> float:
+    """Real refractive index of a (dispersive) medium at a wavelength in um."""
+    n, _k = medium.nk_model(freq(wavelength))
+    return float(np.squeeze(n))
+
+
+# ----------------------------------------------------------------------------------
+# Geometry
+# ----------------------------------------------------------------------------------
+def stripe_z(sin_t: float = SIN_T, sin_gap: float = SIN_GAP) -> list[tuple[float, float]]:
+    """[(z_min, z_max)] of the lower and upper stripes."""
+    return [(-sin_gap / 2 - sin_t, -sin_gap / 2), (sin_gap / 2, sin_gap / 2 + sin_t)]
+
+
+def core_bottom(sin_t: float = SIN_T, sin_gap: float = SIN_GAP) -> float:
+    """z of the bottom of the lower stripe (= top of the bottom oxide)."""
+    return -sin_gap / 2 - sin_t
+
+
+def waveguide(
+    width: float = WG_WIDTH,
+    y0: float = 0.0,
+    sin_t: float = SIN_T,
+    sin_gap: float = SIN_GAP,
+    length: float = td.inf,
+    x0: float = 0.0,
+) -> list[td.Structure]:
+    """The two SiN stripes of one straight waveguide, centred at (x0, y0), along x."""
+    return [
+        td.Structure(
+            geometry=td.Box.from_bounds(
+                rmin=(x0 - length / 2, y0 - width / 2, z0),
+                rmax=(x0 + length / 2, y0 + width / 2, z1),
+            ),
+            medium=SIN,
+        )
+        for z0, z1 in stripe_z(sin_t, sin_gap)
+    ]
+
+
+def coupled_pair(
+    gap: float,
+    width: float = WG_WIDTH,
+    sin_t: float = SIN_T,
+    sin_gap: float = SIN_GAP,
+) -> list[td.Structure]:
+    """Two parallel waveguides with edge-to-edge gap `gap` (directional-coupler cross-section)."""
+    pitch = width + gap
+    return waveguide(width, +pitch / 2, sin_t, sin_gap) + waveguide(width, -pitch / 2, sin_t, sin_gap)
+
+
+def substrate(
+    box_t: float = BOX_T, sin_t: float = SIN_T, sin_gap: float = SIN_GAP
+) -> td.Structure:
+    """Si substrate below the bottom oxide (the background medium is SiO2)."""
+    z_top = core_bottom(sin_t, sin_gap) - box_t
+    return td.Structure(
+        geometry=td.Box.from_bounds(rmin=(-td.inf, -td.inf, z_top - 1000.0), rmax=(td.inf, td.inf, z_top)),
+        medium=SI,
+    )
+
+
+def mesh_override(
+    width_span: float, sin_t: float = SIN_T, sin_gap: float = SIN_GAP, dz: float = 0.005, dy: float = 0.02
+) -> td.MeshOverrideStructure:
+    """Fine, uniform mesh over the core.
+
+    The stripes are only ~65 nm thick and the local solver has no subpixel averaging, so the
+    grid lines must fall exactly on the SiN/SiO2 interfaces, or the stripes come out thicker
+    or thinner than drawn (a few nm changes n_eff in the 3rd decimal). The override box spans
+    exactly from the bottom of the lower stripe to the top of the upper stripe, and dz (5 nm)
+    divides both the stripe thickness and the gap, so every interface sits on a grid line.
+    Same idea laterally: width_span / 2 - width / 2 should be a multiple of dy.
+    """
+    z_lo, z_hi = stripe_z(sin_t, sin_gap)[0][0], stripe_z(sin_t, sin_gap)[1][1]
+    return td.MeshOverrideStructure(
+        geometry=td.Box.from_bounds(rmin=(-td.inf, -width_span / 2, z_lo), rmax=(td.inf, width_span / 2, z_hi)),
+        dl=(None, dy, dz),
+    )
+
+
+# ----------------------------------------------------------------------------------
+# Mode solver (local, no credits)
+# ----------------------------------------------------------------------------------
+def mode_solver(
+    structures: list[td.Structure],
+    wavelength: float | np.ndarray = WAVELENGTH,
+    num_modes: int = 4,
+    span_y: float = 12.0,
+    span_z: float = 10.0,
+    box_t: float = BOX_T,
+    with_substrate: bool = True,
+    mesh_span_y: float = 4.0,
+    min_steps_per_wvl: int = 15,
+    num_pml: tuple[int, int] = (12, 12),
+    sin_t: float = SIN_T,
+    sin_gap: float = SIN_GAP,
+) -> ModeSolver:
+    """ModeSolver on the y-z cross-section at x = 0.
+
+    The window is span_y x span_z, centred on the core. The default 12 x 10 um gives the
+    same n_eff (to ~1e-4) as 14 x 12 um and refined meshes, in ~20-60 s and ~3 GB of RAM.
+    Without subpixel averaging, a few mesh settings give an n_eff off by ~0.004; check
+    final numbers with a mesh change or with the remote (subpixel) mode solver. With with_substrate=True the Si substrate is placed
+    box_t below the core (inside the window only if box_t < span_z / 2); the PML layers
+    then let the solver report substrate leakage as an imaginary part of n_eff.
+    """
+    wls = np.atleast_1d(wavelength)
+    freqs = list(td.C_0 / wls)
+    structs = list(structures)
+    if with_substrate:
+        structs.append(substrate(box_t, sin_t, sin_gap))
+
+    sim = td.Simulation(
+        size=(1.0, span_y, span_z),
+        center=(0, 0, 0),
+        medium=SIO2,
+        structures=structs,
+        grid_spec=td.GridSpec.auto(
+            min_steps_per_wvl=min_steps_per_wvl,
+            wavelength=float(wls.min()),
+            override_structures=[mesh_override(mesh_span_y, sin_t, sin_gap)],
+        ),
+        run_time=1e-12,
+        boundary_spec=td.BoundarySpec.all_sides(td.Periodic()),
+    )
+    plane = td.Box(center=(0, 0, 0), size=(0, span_y, span_z))
+    spec = td.ModeSpec(num_modes=num_modes, target_neff=index(SIN, float(wls.min())), num_pml=num_pml)
+    return ModeSolver(simulation=sim, plane=plane, mode_spec=spec, freqs=freqs)
+
+
+def te_fraction(data, mode_index: int = 0, freq_index: int = 0) -> float:
+    """Fraction of |E|^2 in the lateral (Ey) component: ~1 for TE-like, ~0 for TM-like."""
+    return float(np.squeeze(data.pol_fraction.te.isel(mode_index=mode_index, f=freq_index)))
+
+
+def loss_db_per_cm(n_eff_complex: complex, wavelength: float = WAVELENGTH) -> float:
+    """Propagation loss (dB/cm) from the imaginary part of n_eff (e.g. substrate leakage)."""
+    alpha = 4 * np.pi * np.imag(n_eff_complex) / (wavelength * 1e-4)  # 1/cm
+    return float(10 * np.log10(np.e) * alpha)
+
+
+if __name__ == "__main__":
+    # Quick self-check of the baseline stack at 928 nm.
+    print(f"n(SiN) = {index(SIN):.4f}, n(SiO2) = {index(SIO2):.4f}, n(Si) = {index(SI):.3f} at {WAVELENGTH * 1e3:.0f} nm")
+    ms = mode_solver(waveguide(), num_modes=2)
+    data = ms.solve()
+    for m in range(2):
+        n = complex(np.squeeze(data.n_complex.isel(mode_index=m)))
+        print(f"mode {m}: n_eff = {n.real:.5f}, TE fraction = {te_fraction(data, m):.2f}, "
+              f"leakage = {loss_db_per_cm(n):.2e} dB/cm")
