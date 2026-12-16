@@ -6,9 +6,10 @@ sin_gap,0.25,um,SiO2 between the two stripes (CHOSEN in task 5: middle of the 15
 box_thickness,8.0,um,Bottom oxide (TriPleX-like; must be >= box_min_thickness; final value from the heater study in task 17: thicker = less power per pi but more crosstalk)
 box_min_thickness,3.0,um,Minimum bottom oxide for negligible TE0 substrate leakage (task 5: 0.047 dB/cm at 2.0 um; 0.0001 dB/cm at 3.0 um)
 top_cladding_thickness,8.0,um,SiO2 above the top stripe = heater height (PLACEHOLDER; set by the task 17 heater study)
-wg_neff,1.5117,1,TE0 effective index at 928 nm of the chosen waveguide (task 5; Tidy3D cloud mode solver with subpixel averaging)
-wg_ng,1.6548,1,TE0 group index at 928 nm of the chosen waveguide (task 6: quadratic fit of n_eff over 908-948 nm; simulations/sin/wg_model/)
-wg_dneff_dT,1.348e-5,1/K,TE0 thermo-optic coefficient dn_eff/dT at 928 nm (task 6; uniform heating; dn/dT SiN 2.45e-5 and SiO2 0.95e-5 /K assumed)
+wg_neff,1.5117,1,TE0 effective index at 928 nm of the chosen waveguide (tasks 5 and 6; Tidy3D cloud mode solver with subpixel averaging)
+wg_ng,1.6546,1,TE0 group index at 928 nm of the chosen waveguide (task 6: quadratic fit of n_eff over 908-948 nm; Tidy3D cloud; simulations/sin/wg_model/)
+wg_dneff_dT,1.347e-5,1/K,TE0 thermo-optic coefficient dn_eff/dT at 928 nm (task 6; Tidy3D cloud; uniform heating; dn/dT SiN 2.45e-5 and SiO2 0.95e-5 /K assumed)
+wg_loss_db_cm,0.2,dB/cm,ASSUMED TE0 propagation loss at 928 nm (task 7). Upper bound from the QuiX 940 nm processor: 3.4 dB insertion loss - 2 x 0.4 dB expected coupling over a 10.7 cm path -> <= 0.24 dB/cm incl. bends and couplers. LioniX quotes <= 0.1 dB/cm at 1550 nm; Rayleigh scattering grows towards shorter wavelengths. Use 0.1-0.3 dB/cm in tolerance studies.
 wg_radius,110.0,um,Minimum bend radius (BASELINE: QuiX report low bend loss down to 110 um; to be set by the task 8 bend study)
 metal_route_width,10.0,um,Default width of METAL routing (ASSUMED demo value)
 fiber_pitch,127.0,um,Fibre-array pitch at the chip facets

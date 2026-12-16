@@ -26,6 +26,10 @@ Waveguide at 928 nm (task 5, `simulations/sin/wg_sweep/`): TE0 n_eff = 1.5117, n
 mode size (1/e² of |E|²) 1.20 × 0.91 µm. TM0 is also guided (n_eff = 1.4700), so the input
 polarisation must be TE.
 
+Compact model (task 6, `simulations/sin/wg_model/wg_model.json`): n_g = 1.6546,
+dn_eff/dT = 1.347e-5 /K. Propagation loss: 0.2 dB/cm, an assumption (task 7): QuiX's 940 nm
+processor implies at most ~0.24 dB/cm (3.4 dB insertion loss, 2 × 0.4 dB coupling, 10.7 cm path).
+
 ## GDS layers
 
 | Layer | GDS | Purpose |
