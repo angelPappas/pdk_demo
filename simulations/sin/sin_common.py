@@ -161,6 +161,7 @@ def mode_solver(
     target_neff: float | None = None,
     clad_medium: td.AbstractMedium = SIO2,
     grid_spec: td.GridSpec | None = None,
+    bend_radius: float | None = None,
     min_steps_per_wvl: int = 15,
     num_pml: tuple[int, int] = (12, 12),
     sin_t: float = SIN_T,
@@ -182,7 +183,11 @@ def mode_solver(
     Substrate: with with_substrate=True the Si substrate starts box_t below the core. It
     is inside the window only if the window reaches that far down (move the window with
     center_z for the leakage study); the PML layers then let the solver report substrate
-    leakage as an imaginary part of n_eff. With the substrate in the window, pass a
+    leakage as an imaginary part of n_eff.
+
+    Bends: bend_radius (um, in the y-x plane, curvature centre at y = -bend_radius) gives
+    the mode of a bent waveguide; radiation leaks towards +y into the PML, and n_eff is
+    referred to the radius at the plane centre. With the substrate in the window, pass a
     target_neff near the expected guided mode (e.g. 1.52): by default the solver searches
     near the SiN index and then returns lossy modes that live in the silicon.
     """
@@ -207,7 +212,8 @@ def mode_solver(
     )
     plane = td.Box(center=(0, 0, center_z), size=(0, span_y, span_z))
     target = target_neff if target_neff is not None else index(SIN, float(wls.min()))
-    spec = td.ModeSpec(num_modes=num_modes, target_neff=target, num_pml=num_pml)
+    bend = dict(bend_radius=bend_radius, bend_axis=1) if bend_radius is not None else {}
+    spec = td.ModeSpec(num_modes=num_modes, target_neff=target, num_pml=num_pml, **bend)
     return ModeSolver(simulation=sim, plane=plane, mode_spec=spec, freqs=freqs)
 
 
