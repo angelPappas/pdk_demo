@@ -149,7 +149,10 @@ def mode_solver(
     span_z: float = 10.0,
     box_t: float = BOX_T,
     with_substrate: bool = True,
-    mesh_span_y: float = 4.0,
+    core_width: float = WG_WIDTH,
+    mesh_span_y: float | None = None,
+    center_z: float = 0.0,
+    target_neff: float | None = None,
     min_steps_per_wvl: int = 15,
     num_pml: tuple[int, int] = (12, 12),
     sin_t: float = SIN_T,
@@ -157,12 +160,23 @@ def mode_solver(
 ) -> ModeSolver:
     """ModeSolver on the y-z cross-section at x = 0.
 
-    The window is span_y x span_z, centred on the core. The default 12 x 10 um gives the
-    same n_eff (to ~1e-4) as 14 x 12 um and refined meshes, in ~20-60 s and ~3 GB of RAM.
-    Without subpixel averaging, a few mesh settings give an n_eff off by ~0.004; check
-    final numbers with a mesh change or with the remote (subpixel) mode solver. With with_substrate=True the Si substrate is placed
-    box_t below the core (inside the window only if box_t < span_z / 2); the PML layers
-    then let the solver report substrate leakage as an imaginary part of n_eff.
+    The window is span_y x span_z, centred at (y, z) = (0, center_z). The default
+    12 x 10 um centred on the core gives the same n_eff (to ~1e-4) as 14 x 12 um and
+    refined meshes, in ~20-60 s and ~3 GB of RAM. Without subpixel averaging, a few mesh
+    settings give an n_eff off by ~0.004; check final numbers with a mesh change or with
+    the remote (subpixel) mode solver.
+
+    Fine mesh: spans core_width + 3 um laterally (or mesh_span_y if given), so that the
+    stripe edges at +-core_width/2 fall on grid lines (the 1.5 um margin is a multiple of
+    the 20 nm lateral cell). core_width is the total width of what is simulated: one
+    stripe width, or 2 * width + gap for a coupled pair.
+
+    Substrate: with with_substrate=True the Si substrate starts box_t below the core. It
+    is inside the window only if the window reaches that far down (move the window with
+    center_z for the leakage study); the PML layers then let the solver report substrate
+    leakage as an imaginary part of n_eff. With the substrate in the window, pass a
+    target_neff near the expected guided mode (e.g. 1.52): by default the solver searches
+    near the SiN index and then returns lossy modes that live in the silicon.
     """
     wls = np.atleast_1d(wavelength)
     freqs = list(td.C_0 / wls)
@@ -172,19 +186,20 @@ def mode_solver(
 
     sim = td.Simulation(
         size=(1.0, span_y, span_z),
-        center=(0, 0, 0),
+        center=(0, 0, center_z),
         medium=SIO2,
         structures=structs,
         grid_spec=td.GridSpec.auto(
             min_steps_per_wvl=min_steps_per_wvl,
             wavelength=float(wls.min()),
-            override_structures=[mesh_override(mesh_span_y, sin_t, sin_gap)],
+            override_structures=[mesh_override(mesh_span_y or core_width + 3.0, sin_t, sin_gap)],
         ),
         run_time=1e-12,
         boundary_spec=td.BoundarySpec.all_sides(td.Periodic()),
     )
-    plane = td.Box(center=(0, 0, 0), size=(0, span_y, span_z))
-    spec = td.ModeSpec(num_modes=num_modes, target_neff=index(SIN, float(wls.min())), num_pml=num_pml)
+    plane = td.Box(center=(0, 0, center_z), size=(0, span_y, span_z))
+    target = target_neff if target_neff is not None else index(SIN, float(wls.min()))
+    spec = td.ModeSpec(num_modes=num_modes, target_neff=target, num_pml=num_pml)
     return ModeSolver(simulation=sim, plane=plane, mode_spec=spec, freqs=freqs)
 
 
