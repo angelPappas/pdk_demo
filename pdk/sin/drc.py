@@ -92,9 +92,15 @@ if __name__ == "__main__":
     from .cross_sections import metal_routing, wg
 
     print("wrote", write_drc_deck(Path(__file__).with_name("sin.lydrc")))
+    from .cells.bend_euler import bend_euler, bend_euler_180
+    from .cells.bend_s import bend_s
+    from .cells.straight import straight
+
     cells = {
-        "straight wg": gf.components.straight(length=200, cross_section=wg()),
-        "bend 90 wg": gf.components.bend_euler(cross_section=wg()),
+        "straight": straight(),
+        "bend_euler": bend_euler(),
+        "bend_euler_180": bend_euler_180(),
+        "bend_s": bend_s(),
         "metal route": gf.components.straight(length=200, cross_section=metal_routing()),
         "BAD: 0.5 um wg": gf.components.straight(length=200, cross_section=wg(width=0.5)),
         "BAD: 2 um metal": gf.components.straight(length=200, cross_section=metal_routing(width=2)),

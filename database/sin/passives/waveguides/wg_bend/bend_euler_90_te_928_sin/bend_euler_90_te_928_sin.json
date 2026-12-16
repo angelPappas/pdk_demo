@@ -1,0 +1,114 @@
+{
+  "general": {
+    "description": "SiN double-stripe 90-degree Euler bend (p = 0.5), footprint R = 110 um, TE0, 908-948 nm",
+    "prefix": "WG",
+    "notes": {
+      "_data": [
+        {
+          "property": "wavelength_range",
+          "value": "908 - 948 nm"
+        },
+        {
+          "property": "radius",
+          "value": "110 um footprint, tightest radius 77.7 um, path length 183.0 um"
+        },
+        {
+          "property": "loss",
+          "value": "0.0043 dB: bend radiation 0.00065 dB (task 8, bend-mode loss integrated along the Euler curvature) + 0.2 dB/cm propagation; a 3D FDTD check at R = 40 um (circular) showed the bend-mode estimate is conservative"
+        },
+        {
+          "property": "phase",
+          "value": "2 pi n_eff L / lambda with the straight guide's n_eff; reflection not simulated"
+        }
+      ],
+      "_type": "cell"
+    }
+  },
+  "ports": {
+    "opt_1": {
+      "name": "opt_1",
+      "dir": "Bidirectional",
+      "loc": 0.5,
+      "pos": "Left",
+      "order": 1
+    },
+    "opt_2": {
+      "name": "opt_2",
+      "dir": "Bidirectional",
+      "loc": 0.5,
+      "pos": "Top",
+      "order": 2
+    }
+  },
+  "model_data": {
+    "photonic_model": "spar_fixed",
+    "mode_data": {
+      "_data": [
+        {
+          "ID": 1.0,
+          "name": "TE"
+        }
+      ],
+      "_type": "cell"
+    },
+    "number_of_taps_estimation": "group delay",
+    "digital_filter_type": "FIR",
+    "fir_taps": 1.0,
+    "spar_filename": "bend_euler_90_te_928_sin_S_params.txt",
+    "passivity_enforcement": "ignore",
+    "reciprocity_enforcement": "ignore"
+  },
+  "QA": {
+    "parameters": {
+      "wavelength": {
+        "min": 9.08e-07,
+        "max": 9.48e-07
+      }
+    },
+    "number_wavelength_points": 1000,
+    "compare_time_abs_transmission": 0,
+    "compare_time_bandwidth_fraction": 0.3,
+    "reference_data_available": 1,
+    "relative_tolerances": {
+      "group_delay": 0.05
+    },
+    "absolute_tolerances": {
+      "S_data": 0.0001,
+      "S_regression": 1e-05,
+      "S_time": 0.025,
+      "power_dB": 1e-06,
+      "passivity": 1e-05,
+      "reciprocity": 1e-05,
+      "wavelength_nm": 1e-05
+    },
+    "GD_qa_ports": {
+      "_data": [
+        {
+          "_complex": false,
+          "_data": [
+            1.0,
+            2.0
+          ],
+          "_size": [
+            1,
+            2
+          ],
+          "_type": "matrix"
+        },
+        {
+          "_complex": false,
+          "_data": [
+            2.0,
+            1.0
+          ],
+          "_size": [
+            1,
+            2
+          ],
+          "_type": "matrix"
+        }
+      ],
+      "_type": "cell"
+    }
+  }
+}

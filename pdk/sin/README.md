@@ -33,7 +33,8 @@ processor implies at most ~0.24 dB/cm (3.4 dB insertion loss, 2 × 0.4 dB coupli
 Bends (task 8): radiation per 90° falls ~4× per 10 µm of radius (0.065 dB at 50 µm, 0.0017 dB at
 75 µm, < 1e-5 dB at 110 µm). A circular bend also loses at its two straight-to-bend junctions
 (0.015 dB each at 110 µm). Euler bends avoid the junctions: ~0.0007 dB per 90° at a 110 µm
-footprint.
+footprint. A 3D FDTD check of a circular 90° bend at R = 40 µm gave 0.40 dB at 928 nm against
+0.70 dB from the bend-mode method, so these estimates are conservative.
 
 ## GDS layers
 
@@ -62,4 +63,12 @@ pad size and PAD_OPEN enclosure.
 
 ## Cells
 
-None yet: added as they are designed (waveguides and bends, couplers, heaters, MZI, mesh).
+| Cell | File | Ports | Defaults | Compact model (`database/sin/`) |
+|---|---|---|---|---|
+| `straight` | `cells/straight.py` | o1, o2 | length 100 µm | `wg_te_928_sin` (wg_parameterized: n_eff, n_g, D over 908–948 nm, two temperatures, 0.2 dB/cm) |
+| `bend_euler` | `cells/bend_euler.py` | o1 (+x in), o2 (+y out) | 90°, footprint 110 µm, p = 0.5, tightest radius 77.7 µm, path 183 µm | `bend_euler_90_te_928_sin` (S-parameters: 0.0043 dB incl. propagation) |
+| `bend_euler_180` | `cells/bend_euler.py` | o1, o2 (2R apart, both facing −x) | footprint 110 µm, tightest radius ~100 µm, path 471 µm | straight guide of its path length |
+| `bend_s` | `cells/bend_s.py` | o1, o2 | dy 20 µm over 200 µm; tightest radius length²/(2π·dy) | straight guide of its path length |
+
+The bend cells refuse geometries tighter than `wg_radius_min` (75 µm). The compact models are
+generated from the simulation results with `uv run python -m simulations.sin.build_database`.
