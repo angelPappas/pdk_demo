@@ -30,6 +30,11 @@ Compact model (task 6, `simulations/sin/wg_model/wg_model.json`): n_g = 1.6546,
 dn_eff/dT = 1.347e-5 /K. Propagation loss: 0.2 dB/cm, an assumption (task 7): QuiX's 940 nm
 processor implies at most ~0.24 dB/cm (3.4 dB insertion loss, 2 × 0.4 dB coupling, 10.7 cm path).
 
+Bends (task 8): radiation per 90° falls ~4× per 10 µm of radius (0.065 dB at 50 µm, 0.0017 dB at
+75 µm, < 1e-5 dB at 110 µm). A circular bend also loses at its two straight-to-bend junctions
+(0.015 dB each at 110 µm). Euler bends avoid the junctions: ~0.0007 dB per 90° at a 110 µm
+footprint.
+
 ## GDS layers
 
 | Layer | GDS | Purpose |
@@ -45,7 +50,8 @@ processor implies at most ~0.24 dB/cm (3.4 dB insertion loss, 2 × 0.4 dB coupli
 
 ## Cross-sections
 
-- `wg`: double-stripe waveguide on WG, minimum radius 110 µm (baseline, task 8).
+- `wg`: double-stripe waveguide on WG. Bends are Euler bends (p = 0.5) with a 110 µm footprint;
+  the smallest local radius allowed is 75 µm (task 8, `simulations/sin/bend_study/`).
 - `metal_routing`: 10 µm METAL line with electrical ports.
 
 ## DRC

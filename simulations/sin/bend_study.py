@@ -277,6 +277,48 @@ def run_fdtd(radius: float, kind: str, estimate: bool) -> None:
 
 
 # ----------------------------------------------------------------------------------
+# Euler bends from the bend-mode results
+# ----------------------------------------------------------------------------------
+EULER_FOOTPRINTS = [75.0, 90.0, 100.0, 110.0, 130.0, 150.0]
+
+
+def euler_estimate() -> pd.DataFrame | None:
+    """Radiation loss of gdsfactory Euler bends (p = 0.5), integrated along their curvature.
+
+    The curvature of an Euler bend starts at zero, so there is no straight-to-bend junction;
+    the loss is the bend-mode radiation (dB/cm, interpolated in log scale between the solved
+    radii) summed along the path. Footprint radius R_eff; the tightest radius is ~0.71 R_eff.
+    """
+    csv = OUT / "bend_modes.csv"
+    if not csv.exists():
+        return None
+    import gdsfactory as gf
+
+    from pdk.sin import pdk  # noqa: F401  (activates the PDK)
+
+    d = pd.read_csv(csv).dropna(subset=["n_eff"])
+    r = d.radius_um.to_numpy()
+    log_l = np.log(np.clip(d.loss_db_cm.to_numpy(), 1e-14, None))
+
+    def loss_cm(radius):   # beyond the largest solved radius: negligible
+        return np.exp(np.interp(radius, r, log_l, left=log_l[0], right=np.log(1e-14)))
+
+    rows = []
+    for reff in EULER_FOOTPRINTS:
+        pts = gf.path.euler(radius=reff, angle=90, p=0.5, use_eff=True, npoints=4000).points
+        seg = np.diff(pts, axis=0)
+        ds = np.hypot(seg[:, 0], seg[:, 1])
+        theta = np.unwrap(np.arctan2(seg[:, 1], seg[:, 0]))
+        r_loc = 1 / np.maximum(np.abs(np.gradient(theta) / ds), 1e-9)
+        rows.append(dict(footprint_um=reff, min_radius_um=float(np.percentile(r_loc, 1)),
+                         length_um=float(ds.sum()),
+                         euler_db_per_90=float(np.sum(loss_cm(r_loc) * ds * 1e-4))))
+    df = pd.DataFrame(rows)
+    df.to_csv(OUT / "euler_estimate.csv", index=False)
+    return df
+
+
+# ----------------------------------------------------------------------------------
 # Figure
 # ----------------------------------------------------------------------------------
 def plot() -> None:
@@ -293,6 +335,10 @@ def plot() -> None:
         d = pd.read_csv(f)
         ax[0].semilogy([r], [d.loss_db.iloc[len(d) // 2]], "k*" if kind == "euler" else "kx", ms=10,
                        label=f"3D FDTD {kind}")
+    eu = euler_estimate()
+    if eu is not None:
+        ax[0].semilogy(eu.footprint_um, eu.euler_db_per_90.clip(lower=1e-6), "d-", color="purple",
+                       label="Euler 90° (x = footprint radius)")
     ax[0].axhline(0.01, color="gray", ls=":", lw=1)
     ax[0].set(xlabel="Bend radius (µm)", ylabel="Loss per 90° bend (dB)", title="TE0 bend loss at 928 nm")
     ax[0].legend(fontsize=8)

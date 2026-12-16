@@ -10,7 +10,8 @@ wg_neff,1.5117,1,TE0 effective index at 928 nm of the chosen waveguide (tasks 5 
 wg_ng,1.6546,1,TE0 group index at 928 nm of the chosen waveguide (task 6: quadratic fit of n_eff over 908-948 nm; Tidy3D cloud; simulations/sin/wg_model/)
 wg_dneff_dT,1.347e-5,1/K,TE0 thermo-optic coefficient dn_eff/dT at 928 nm (task 6; Tidy3D cloud; uniform heating; dn/dT SiN 2.45e-5 and SiO2 0.95e-5 /K assumed)
 wg_loss_db_cm,0.2,dB/cm,ASSUMED TE0 propagation loss at 928 nm (task 7). Upper bound from the QuiX 940 nm processor: 3.4 dB insertion loss - 2 x 0.4 dB expected coupling over a 10.7 cm path -> <= 0.24 dB/cm incl. bends and couplers. LioniX quotes <= 0.1 dB/cm at 1550 nm; Rayleigh scattering grows towards shorter wavelengths. Use 0.1-0.3 dB/cm in tolerance studies.
-wg_radius,110.0,um,Minimum bend radius (BASELINE: QuiX report low bend loss down to 110 um; to be set by the task 8 bend study)
+wg_radius,110.0,um,Bend radius = footprint of the Euler bends (p = 0.5) used in routing and the U-turn (CHOSEN in task 8: ~0.0007 dB per 90 deg; a circular bend of 110 um would lose ~0.03 dB through its two straight-to-bend junctions)
+wg_radius_min,75.0,um,Smallest allowed local bend radius (task 8: radiation 0.14 dB/cm at 75 um; a 110 um Euler bend reaches 77.7 um in its middle)
 metal_route_width,10.0,um,Default width of METAL routing (ASSUMED demo value)
 fiber_pitch,127.0,um,Fibre-array pitch at the chip facets
 drc_wg_min_width,0.8,um,DRC: minimum WG width (ASSUMED demo value)
