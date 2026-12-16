@@ -7,7 +7,8 @@ box_thickness,8.0,um,Bottom oxide (TriPleX-like; must be >= box_min_thickness; f
 box_min_thickness,3.0,um,Minimum bottom oxide for negligible TE0 substrate leakage (task 5: 0.047 dB/cm at 2.0 um; 0.0001 dB/cm at 3.0 um)
 top_cladding_thickness,8.0,um,SiO2 above the top stripe = heater height (PLACEHOLDER; set by the task 17 heater study)
 wg_neff,1.5117,1,TE0 effective index at 928 nm of the chosen waveguide (task 5; Tidy3D cloud mode solver with subpixel averaging)
-wg_ng,1.653,1,TE0 group index at 928 nm of the chosen waveguide (task 5; local mode solver, +-5 nm central difference)
+wg_ng,1.6548,1,TE0 group index at 928 nm of the chosen waveguide (task 6: quadratic fit of n_eff over 908-948 nm; simulations/sin/wg_model/)
+wg_dneff_dT,1.348e-5,1/K,TE0 thermo-optic coefficient dn_eff/dT at 928 nm (task 6; uniform heating; dn/dT SiN 2.45e-5 and SiO2 0.95e-5 /K assumed)
 wg_radius,110.0,um,Minimum bend radius (BASELINE: QuiX report low bend loss down to 110 um; to be set by the task 8 bend study)
 metal_route_width,10.0,um,Default width of METAL routing (ASSUMED demo value)
 fiber_pitch,127.0,um,Fibre-array pitch at the chip facets

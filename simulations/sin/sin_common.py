@@ -63,6 +63,11 @@ def index(medium: td.Medium, wavelength: float = WAVELENGTH) -> float:
     return float(np.squeeze(n))
 
 
+def heated(medium: td.AbstractMedium, dndt: float, delta_t: float, wavelength: float = WAVELENGTH) -> td.Medium:
+    """Non-dispersive copy of a medium at one wavelength, with its index raised by dndt * delta_t."""
+    return td.Medium(permittivity=(index(medium, wavelength) + dndt * delta_t) ** 2)
+
+
 # ----------------------------------------------------------------------------------
 # Geometry
 # ----------------------------------------------------------------------------------
@@ -83,6 +88,7 @@ def waveguide(
     sin_gap: float = SIN_GAP,
     length: float = td.inf,
     x0: float = 0.0,
+    medium: td.AbstractMedium = SIN,
 ) -> list[td.Structure]:
     """The two SiN stripes of one straight waveguide, centred at (x0, y0), along x."""
     return [
@@ -91,7 +97,7 @@ def waveguide(
                 rmin=(x0 - length / 2, y0 - width / 2, z0),
                 rmax=(x0 + length / 2, y0 + width / 2, z1),
             ),
-            medium=SIN,
+            medium=medium,
         )
         for z0, z1 in stripe_z(sin_t, sin_gap)
     ]
@@ -153,6 +159,8 @@ def mode_solver(
     mesh_span_y: float | None = None,
     center_z: float = 0.0,
     target_neff: float | None = None,
+    clad_medium: td.AbstractMedium = SIO2,
+    grid_spec: td.GridSpec | None = None,
     min_steps_per_wvl: int = 15,
     num_pml: tuple[int, int] = (12, 12),
     sin_t: float = SIN_T,
@@ -187,9 +195,9 @@ def mode_solver(
     sim = td.Simulation(
         size=(1.0, span_y, span_z),
         center=(0, 0, center_z),
-        medium=SIO2,
+        medium=clad_medium,
         structures=structs,
-        grid_spec=td.GridSpec.auto(
+        grid_spec=grid_spec or td.GridSpec.auto(
             min_steps_per_wvl=min_steps_per_wvl,
             wavelength=float(wls.min()),
             override_structures=[mesh_override(mesh_span_y or core_width + 3.0, sin_t, sin_gap)],
@@ -201,6 +209,44 @@ def mode_solver(
     target = target_neff if target_neff is not None else index(SIN, float(wls.min()))
     spec = td.ModeSpec(num_modes=num_modes, target_neff=target, num_pml=num_pml)
     return ModeSolver(simulation=sim, plane=plane, mode_spec=spec, freqs=freqs)
+
+
+def frozen_grid(ms: ModeSolver) -> td.GridSpec:
+    """The exact grid of an existing solver, to reuse when only material indices change.
+
+    The automatic grid depends on the material indices, and without subpixel averaging a
+    small grid change shifts n_eff by more than a small index change does. Reusing one grid
+    makes differences between such solves (e.g. temperature steps) smooth.
+    """
+    b = ms.simulation.grid.boundaries
+    return td.GridSpec(
+        grid_x=td.CustomGridBoundaries(coords=list(b.x)),
+        grid_y=td.CustomGridBoundaries(coords=list(b.y)),
+        grid_z=td.CustomGridBoundaries(coords=list(b.z)),
+    )
+
+
+def solve(ms: ModeSolver, remote: bool = False, task_name: str = "sin_mode", path: str = "mode_data.hdf5"):
+    """Solve locally (no credits) or on the Tidy3D cloud (subpixel averaging; uses FlexCredits).
+
+    Returns ModeSolverData either way.
+    """
+    if not remote:
+        return ms.solve()
+    from tidy3d import web
+
+    sim = td.ModeSimulation.from_simulation(ms.simulation, plane=ms.plane, mode_spec=ms.mode_spec, freqs=ms.freqs)
+    return web.run(sim, task_name=task_name, path=path).modes
+
+
+def te0_index(data, freq_index: int) -> int:
+    """Index of the TE0 mode: the highest-n_eff mode with TE fraction > 0.5."""
+    n = np.asarray(data.n_complex.isel(f=freq_index).values).real
+    te = np.asarray(data.pol_fraction.te.isel(f=freq_index).values)
+    cand = [m for m in range(len(n)) if te[m] > 0.5]
+    if not cand:
+        raise RuntimeError("no TE-like mode found")
+    return max(cand, key=lambda m: n[m])
 
 
 def te_fraction(data, mode_index: int = 0, freq_index: int = 0) -> float:
