@@ -94,6 +94,7 @@ if __name__ == "__main__":
     print("wrote", write_drc_deck(Path(__file__).with_name("sin.lydrc")))
     from .cells.bend_euler import bend_euler, bend_euler_180
     from .cells.bend_s import bend_s
+    from .cells.directional_coupler import directional_coupler
     from .cells.straight import straight
 
     cells = {
@@ -101,6 +102,7 @@ if __name__ == "__main__":
         "bend_euler": bend_euler(),
         "bend_euler_180": bend_euler_180(),
         "bend_s": bend_s(),
+        "directional_coupler": directional_coupler(),
         "metal route": gf.components.straight(length=200, cross_section=metal_routing()),
         "BAD: 0.5 um wg": gf.components.straight(length=200, cross_section=wg(width=0.5)),
         "BAD: 2 um metal": gf.components.straight(length=200, cross_section=metal_routing(width=2)),
