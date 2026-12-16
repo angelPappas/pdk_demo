@@ -21,6 +21,7 @@ licensed 'tidy3d-extras' package (pip install "tidy3d[extras]", uses your API ke
 Run from the repository root:
     uv run --group sim python -m simulations.sin.bend_study modes --remote --estimate
     uv run --group sim python -m simulations.sin.bend_study modes --remote
+    uv run --group sim python -m simulations.sin.bend_study modes --from-files    # re-analyse, no cost
     uv run --group sim python -m simulations.sin.bend_study fdtd --radius 50 --kind euler --estimate
     uv run --group sim python -m simulations.sin.bend_study fdtd --radius 50 --kind euler
     uv run --group sim python -m simulations.sin.bend_study plot
@@ -104,16 +105,50 @@ def solve_all(solvers: dict, remote: bool, estimate: bool) -> dict | None:
     return {k: res[f"sin_bend_{k}"].modes for k in solvers}
 
 
-def run_modes(remote: bool, estimate: bool) -> None:
-    data = solve_all(bend_solvers(), remote, estimate)
+def load_saved() -> dict:
+    """Results of an earlier cloud run, read from bend_study/remote_data/ (no new run, no cost)."""
+    out = {}
+    for f in sorted((OUT / "remote_data").glob("*.hdf5")):
+        if f.name == "batch.hdf5":
+            continue
+        d = sc.td.ModeSimulationData.from_file(str(f))
+        r = d.simulation.mode_spec.bend_radius
+        out["straight" if r is None else f"R{r:g}"] = d.modes
+    if "straight" not in out:
+        raise FileNotFoundError(f"no straight-guide result in {OUT / 'remote_data'}")
+    print(f"loaded {len(out)} saved results")
+    return out
+
+
+def describe(d) -> str:
+    """n_eff, loss and TE fraction of every mode found (for diagnosing a radius)."""
+    parts = []
+    for m in range(d.n_complex.sizes["mode_index"]):
+        n = complex(d.n_complex.isel(f=0, mode_index=m).values)
+        parts.append(f"mode {m}: n_eff {n.real:.5f}, {sc.loss_db_per_cm(n):.3g} dB/cm, TE {sc.te_fraction(d, m):.2f}")
+    return "; ".join(parts)
+
+
+def run_modes(remote: bool, estimate: bool, from_files: bool) -> None:
+    data = load_saved() if from_files else solve_all(bend_solvers(), remote, estimate)
     if data is None:
         return
     ds = data["straight"]
     ms = sc.te0_index(ds, 0)
     rows = []
     for r in RADII:
-        d = data[f"R{r:g}"]
-        m = sc.te0_index(d, 0)
+        key = f"R{r:g}"
+        if key not in data:
+            print(f"R = {r:g} um: no result")
+            continue
+        d = data[key]
+        print(f"R = {r:g} um: {describe(d)}")
+        try:
+            m = sc.te0_index(d, 0)
+        except RuntimeError:
+            print(f"   -> no TE-like mode at R = {r:g} um; left out")
+            rows.append(dict(radius_um=r))
+            continue
         n = complex(d.n_complex.isel(f=0, mode_index=m).values)
         loss_cm = sc.loss_db_per_cm(n)
         eta = overlap(ds, ms, d, m)
@@ -134,11 +169,12 @@ def run_modes(remote: bool, estimate: bool) -> None:
     df.to_csv(OUT / "bend_modes.csv", index=False)
     print(df.round(5).to_string(index=False))
 
-    if MODEL.exists():   # store in the waveguide compact model
+    good = df.dropna(subset=["n_eff"]) if "n_eff" in df else df.iloc[0:0]
+    if MODEL.exists() and len(good):   # store in the waveguide compact model
         model = json.loads(MODEL.read_text())
         model["bend"] = {f"{row.radius_um:g}": dict(neff=row.n_eff, loss_dB_cm=row.loss_db_cm,
                                                     junction_dB=row.junction_db)
-                         for row in df.itertuples()}
+                         for row in good.itertuples()}
         MODEL.write_text(json.dumps(model, indent=1))
         print("bend block written to", MODEL)
 
@@ -233,7 +269,7 @@ def plot() -> None:
     csv = OUT / "bend_modes.csv"
     if not csv.exists():
         return
-    df = pd.read_csv(csv)
+    df = pd.read_csv(csv).dropna(subset=["n_eff"])
     fig, ax = plt.subplots(1, 2, figsize=(11, 4.2))
     ax[0].semilogy(df.radius_um, df.radiation_db_per_90.clip(lower=1e-6), "o-", label="radiation (any bend)")
     ax[0].semilogy(df.radius_um, (2 * df.junction_db).clip(lower=1e-6), "s--", label="2 junctions (circular only)")
@@ -259,6 +295,8 @@ if __name__ == "__main__":
     p1 = sub.add_parser("modes", help="bend mode solves for all radii")
     p1.add_argument("--remote", action="store_true", help="run on the Tidy3D cloud (uses FlexCredits)")
     p1.add_argument("--estimate", action="store_true", help="with --remote: cost only, run nothing")
+    p1.add_argument("--from-files", action="store_true",
+                    help="analyse the results of an earlier cloud run (bend_study/remote_data), no new run")
     p2 = sub.add_parser("fdtd", help="3D FDTD of one 90 deg bend (cloud)")
     p2.add_argument("--radius", type=float, required=True)
     p2.add_argument("--kind", choices=["euler", "circular"], default="euler")
@@ -267,7 +305,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
     if args.part == "modes":
-        run_modes(args.remote, args.estimate)
+        run_modes(args.remote, args.estimate, args.from_files)
     elif args.part == "fdtd":
         run_fdtd(args.radius, args.kind, args.estimate)
     plot()

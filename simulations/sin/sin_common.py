@@ -194,7 +194,9 @@ def mode_solver(
     wls = np.atleast_1d(wavelength)
     freqs = list(td.C_0 / wls)
     structs = list(structures)
-    if with_substrate:
+    # Add the substrate only if it reaches into the window (otherwise Tidy3D warns that
+    # the structure is outside the simulation domain, once per simulation).
+    if with_substrate and core_bottom(sin_t, sin_gap) - box_t > center_z - span_z / 2:
         structs.append(substrate(box_t, sin_t, sin_gap))
 
     sim = td.Simulation(
