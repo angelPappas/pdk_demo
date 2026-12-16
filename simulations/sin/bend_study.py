@@ -196,36 +196,37 @@ def run_modes(remote: bool, estimate: bool, from_files: bool) -> None:
 # ----------------------------------------------------------------------------------
 # Part 2: 3D FDTD of one 90 deg bend
 # ----------------------------------------------------------------------------------
-def bend_polygon(radius: float, kind: str) -> np.ndarray:
-    """Waveguide polygon (um) of a 90 deg bend from (0, 0) heading +x, turning to +y."""
+def bend_polygon(radius: float, kind: str) -> tuple[np.ndarray, tuple[float, float]]:
+    """Waveguide polygon (um) of a 90 deg bend from (0, 0) heading +x, turning to +y,
+    and the centre of its output end (from the component's output port)."""
     import gdsfactory as gf
 
     from pdk.sin import pdk  # noqa: F401  (activates the PDK)
     from pdk.sin.cross_sections import wg
 
-    xs = wg(radius=radius)
+    xs = wg(radius=radius, radius_min=min(radius, 1.0))   # test bends may be tighter than the PDK minimum
     if kind == "euler":
         c = gf.components.bend_euler(radius=radius, angle=90, p=0.5, cross_section=xs)
     else:
         c = gf.components.bend_circular(radius=radius, angle=90, cross_section=xs)
     polys = c.get_polygons_points(layers=("WG",))
     pts = list(polys.values())[0][0] if isinstance(polys, dict) else polys[0]
-    return np.asarray(pts, dtype=float)
+    out = c.ports["o2"].center
+    return np.asarray(pts, dtype=float), (float(out[0]), float(out[1]))
 
 
 def fdtd_sim(radius: float, kind: str, lead: float = 4.0, margin: float = 3.0):
     td = sc.td
-    poly = bend_polygon(radius, kind)
-    x_end, y_end = poly[:, 0].max() - sc.WG_WIDTH / 2, poly[:, 1].max()   # bend output point
-    x_end = float(np.round(poly[np.argmax(poly[:, 1]), 0], 6))
+    poly, (x_end, y_end) = bend_polygon(radius, kind)
+    w = sc.WG_WIDTH
     structs = []
     for z0, z1 in sc.stripe_z():
         structs.append(td.Structure(geometry=td.PolySlab(vertices=poly, slab_bounds=(z0, z1), axis=2), medium=sc.SIN))
-        # input lead along -x, output lead along +y
-        structs.append(td.Structure(geometry=td.Box.from_bounds((-lead - 10, -sc.WG_WIDTH / 2, z0), (0.001, sc.WG_WIDTH / 2, z1)), medium=sc.SIN))
-        structs.append(td.Structure(geometry=td.Box.from_bounds((x_end - sc.WG_WIDTH / 2, y_end - 0.001, z0), (x_end + sc.WG_WIDTH / 2, y_end + lead + 10, z1)), medium=sc.SIN))
-    xmin, xmax = -lead, x_end + sc.WG_WIDTH / 2 + margin
-    ymin, ymax = -sc.WG_WIDTH / 2 - margin, y_end + lead
+        # input lead along -x (centred on y = 0), output lead along +y (centred on x = x_end)
+        structs.append(td.Structure(geometry=td.Box.from_bounds((-lead - 10, -w / 2, z0), (0.001, w / 2, z1)), medium=sc.SIN))
+        structs.append(td.Structure(geometry=td.Box.from_bounds((x_end - w / 2, y_end - 0.001, z0), (x_end + w / 2, y_end + lead + 10, z1)), medium=sc.SIN))
+    xmin, xmax = -lead, x_end + w / 2 + margin
+    ymin, ymax = -w / 2 - margin, y_end + lead
     zspan = 5.0
     center = ((xmin + xmax) / 2, (ymin + ymax) / 2, 0.0)
     size = (xmax - xmin, ymax - ymin, zspan)
