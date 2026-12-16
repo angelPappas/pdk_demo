@@ -18,6 +18,7 @@ Run from the repository root (needs your Tidy3D API key, uses FlexCredits):
     uv run --group sim python -m simulations.sin.dc_eme --estimate     # cost only
     uv run --group sim python -m simulations.sin.dc_eme                # run
     uv run --group sim python -m simulations.sin.dc_eme --from-file    # re-analyse saved data
+    uv run --group sim python -m simulations.sin.dc_eme --diagnose     # inspect saved data (free)
     uv run --group sim python -m simulations.sin.dc_eme --check-basis  # local test of the basis conversion
 """
 
@@ -173,6 +174,34 @@ def check_basis() -> None:
     print("sum per mode:", np.round((np.abs(a) ** 2).sum(axis=0), 4))
 
 
+def diagnose(data) -> None:
+    """Print what is needed to find where the power goes (no cloud cost)."""
+    sm = data.smatrix
+    print("smatrix S21 dims:", sm.S21.dims, sm.S21.shape)
+    p1, p2 = data.port_modes_tuple
+    print("port mode Ey dims:", p1.Ey.dims, p1.Ey.shape)
+    fi = WAVELENGTHS.index(0.928)
+    si = int(np.argmin(np.abs(SCALES - 1.0)))
+    for name, pm in (("port 1", p1), ("port 2", p2)):
+        neff = np.asarray(pm.n_complex.isel(f=fi).values).ravel()
+        tef = []
+        for m in range(len(neff)):
+            fm, _, _ = _fields(pm, m, fi)
+            ey, ez = np.sum(np.abs(fm["Ey"]) ** 2), np.sum(np.abs(fm["Ez"]) ** 2)
+            tef.append(ey / (ey + ez))
+        a = local_amplitudes(pm, fi)
+        print(f"{name}: n_eff", np.round(neff, 5), " TE fraction", np.round(tef, 3))
+        print(f"{name}: |a|^2 (rows: bottom arm, top arm; columns: port modes)")
+        print(np.round(np.abs(a) ** 2, 4))
+    for key in ("S21", "S12", "S11"):
+        if hasattr(sm, key):
+            m = np.asarray(getattr(sm, key).isel(f=fi, sweep_index=si)
+                           .transpose("mode_index_out", "mode_index_in").values)
+            print(f"|{key}|^2 at 928 nm, nominal length (rows out, columns in):")
+            print(np.round(np.abs(m) ** 2, 4))
+            print("  column sums:", np.round((np.abs(m) ** 2).sum(axis=0), 4))
+
+
 # ----------------------------------------------------------------------------------
 # Results
 # ----------------------------------------------------------------------------------
@@ -209,10 +238,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--estimate", action="store_true", help="upload and print the cost estimate only")
     ap.add_argument("--from-file", action="store_true", help="analyse dc_eme/dc_eme.hdf5 from an earlier run")
+    ap.add_argument("--diagnose", action="store_true", help="print S-matrix and port-mode details from dc_eme.hdf5")
     ap.add_argument("--check-basis", action="store_true", help="local test of the arm-basis conversion")
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
-    if args.check_basis:
+    if args.diagnose:
+        diagnose(sc.td.EMESimulationData.from_file(str(OUT / "dc_eme.hdf5")))
+    elif args.check_basis:
         check_basis()
     elif args.from_file:
         analyse(sc.td.EMESimulationData.from_file(str(OUT / "dc_eme.hdf5")))
