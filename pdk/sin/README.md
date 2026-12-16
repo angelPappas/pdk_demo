@@ -11,15 +11,20 @@ Symmetric double-stripe SiN waveguide in SiO2 (TriPleX-like), TE polarisation, 9
 | Layer | Material | Thickness | Status |
 |---|---|---|---|
 | Substrate | Si | - | |
-| Bottom oxide | SiO2 | 8 µm | Placeholder, set by substrate leakage (task 5) |
-| Lower stripe | Si3N4 | 65 nm | Baseline, task 5 sweep |
-| Between stripes | SiO2 | 250 nm | Baseline, task 5 sweep |
-| Upper stripe | Si3N4 | 65 nm | Baseline, task 5 sweep |
+| Bottom oxide | SiO2 | 8 µm | ≥ 3 µm for negligible leakage (task 5); final value from the heater study (task 17) |
+| Lower stripe | Si3N4 | 65 nm | Chosen (task 5) |
+| Between stripes | SiO2 | 250 nm | Chosen (task 5) |
+| Upper stripe | Si3N4 | 65 nm | Chosen (task 5) |
 | Top cladding | SiO2 | 8 µm | Placeholder = heater height (task 17) |
 | Heater, routing metal | open | open | Task 17 |
 
-Stripe width: 1.0 µm (baseline). Baselines come from the QuiX 12-mode processor at 940 nm
-(de Goede et al., arXiv:2204.05768). All values live in `constants.csv`.
+Stripe width: 1.0 µm (chosen in task 5: single-mode TE, TE1 cutoff at ~1.13–1.15 µm). The stack
+matches the QuiX 12-mode processor at 940 nm (de Goede et al., arXiv:2204.05768). All values live
+in `constants.csv`.
+
+Waveguide at 928 nm (task 5, `simulations/sin/wg_sweep/`): TE0 n_eff = 1.5117, n_g ≈ 1.653,
+mode size (1/e² of |E|²) 1.20 × 0.91 µm. TM0 is also guided (n_eff = 1.4700), so the input
+polarisation must be TE.
 
 ## GDS layers
 

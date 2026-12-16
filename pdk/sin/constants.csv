@@ -1,10 +1,13 @@
 name,value,unit,description
 wavelength,0.928,um,Design wavelength (InGaAs quantum-dot emission in Ascella; TE polarisation)
-wg_width,1.0,um,Width of both SiN stripes (BASELINE from QuiX de Goede et al. 2022; to be set by the task 5 sweep)
-sin_thickness,0.065,um,Thickness of each SiN stripe (BASELINE from QuiX; to be set by the task 5 sweep)
-sin_gap,0.25,um,SiO2 between the two stripes (BASELINE from QuiX; to be set by the task 5 sweep)
-box_thickness,8.0,um,Bottom oxide (PLACEHOLDER; set by substrate leakage in the task 5 sweep)
+wg_width,1.0,um,Width of both SiN stripes (CHOSEN in task 5: single-mode TE at 928 nm; TE1 cutoff at ~1.13-1.15 um; same as QuiX de Goede et al. 2022)
+sin_thickness,0.065,um,Thickness of each SiN stripe (CHOSEN in task 5: middle of the 45-95 nm sweep; same as QuiX)
+sin_gap,0.25,um,SiO2 between the two stripes (CHOSEN in task 5: middle of the 150-400 nm sweep; same as QuiX)
+box_thickness,8.0,um,Bottom oxide (TriPleX-like; must be >= box_min_thickness; final value from the heater study in task 17: thicker = less power per pi but more crosstalk)
+box_min_thickness,3.0,um,Minimum bottom oxide for negligible TE0 substrate leakage (task 5: 0.047 dB/cm at 2.0 um; 0.0001 dB/cm at 3.0 um)
 top_cladding_thickness,8.0,um,SiO2 above the top stripe = heater height (PLACEHOLDER; set by the task 17 heater study)
+wg_neff,1.5117,1,TE0 effective index at 928 nm of the chosen waveguide (task 5; Tidy3D cloud mode solver with subpixel averaging)
+wg_ng,1.653,1,TE0 group index at 928 nm of the chosen waveguide (task 5; local mode solver, +-5 nm central difference)
 wg_radius,110.0,um,Minimum bend radius (BASELINE: QuiX report low bend loss down to 110 um; to be set by the task 8 bend study)
 metal_route_width,10.0,um,Default width of METAL routing (ASSUMED demo value)
 fiber_pitch,127.0,um,Fibre-array pitch at the chip facets

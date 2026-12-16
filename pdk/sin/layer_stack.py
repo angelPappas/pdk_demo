@@ -1,7 +1,8 @@
 """Describes the physical structure of the wafer (symmetric double-stripe SiN in SiO2).
 
-All dimensions in micrometers, read from constants.csv. Values marked BASELINE or
-PLACEHOLDER there are starting points, to be fixed by the simulations (tasks 5, 8, 17).
+All dimensions in micrometers, read from constants.csv. Stripe width, thickness and gap
+were chosen in task 5; the oxide thicknesses are still to be fixed by the heater study
+(task 17), with the bottom oxide >= box_min_thickness for negligible substrate leakage.
 
 From bottom to top:
 
