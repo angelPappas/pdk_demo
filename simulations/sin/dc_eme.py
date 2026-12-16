@@ -1,4 +1,7 @@
 """
+SUPERSEDED by dc_fdtd.py: with uniform EME cells the S-bends become a staircase of lateral
+jumps and ~98 % of the light is lost numerically (see --diagnose). Kept for reference.
+
 Task 11: the whole 50:50 directional coupler (S-bends included) with Tidy3D EME (cloud).
 
 EME (eigenmode expansion) cuts the coupler into cells along x, solves the modes of each

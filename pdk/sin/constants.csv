@@ -17,7 +17,7 @@ fiber_pitch,127.0,um,Fibre-array pitch at the chip facets
 dc_gap,1.0,um,Directional coupler: edge-to-edge gap in the straight section (task 10: = drc_wg_min_space; dn(g) = 0.0278 exp(-g / 0.321 um))
 dc_port_separation,20.0,um,Directional coupler: centre-to-centre arm separation at the ports (ASSUMED; revisit with the heater crosstalk study, task 18)
 dc_s_bend_length,100.0,um,Directional coupler: length of each S-bend (tightest radius ~177 um)
-dc_length,166.0,um,Directional coupler: straight coupled length for 50:50 at 928 nm (task 10: L50 = 191.1 um from the supermodes minus 2 x 12.6 um for the S-bends; to be checked with EME/FDTD in task 11)
+dc_length,157.3,um,Directional coupler: straight coupled length for 50:50 at 928 nm (task 11 FDTD at 166 um gave 53.6 % cross; the S-bends couple ~16.9 um each instead of the 12.6 um of task 10; corrected with the task 10 dn; confirm with dc_fdtd --length 157.3)
 drc_wg_min_width,0.8,um,DRC: minimum WG width (ASSUMED demo value)
 drc_wg_min_space,1.0,um,DRC: minimum WG gap (ASSUMED demo value; couplers in this weakly confining stack use gaps of a few um)
 drc_heater_min_width,2.0,um,DRC: minimum HEATER width (ASSUMED demo value)
