@@ -1,0 +1,17 @@
+name,value,unit,description
+wavelength,0.928,um,Design wavelength (InGaAs quantum-dot emission in Ascella; TE polarisation)
+wg_width,1.0,um,Width of both SiN stripes (BASELINE from QuiX de Goede et al. 2022; to be set by the task 5 sweep)
+sin_thickness,0.065,um,Thickness of each SiN stripe (BASELINE from QuiX; to be set by the task 5 sweep)
+sin_gap,0.25,um,SiO2 between the two stripes (BASELINE from QuiX; to be set by the task 5 sweep)
+box_thickness,8.0,um,Bottom oxide (PLACEHOLDER; set by substrate leakage in the task 5 sweep)
+top_cladding_thickness,8.0,um,SiO2 above the top stripe = heater height (PLACEHOLDER; set by the task 17 heater study)
+wg_radius,110.0,um,Minimum bend radius (BASELINE: QuiX report low bend loss down to 110 um; to be set by the task 8 bend study)
+metal_route_width,10.0,um,Default width of METAL routing (ASSUMED demo value)
+fiber_pitch,127.0,um,Fibre-array pitch at the chip facets
+drc_wg_min_width,0.8,um,DRC: minimum WG width (ASSUMED demo value)
+drc_wg_min_space,1.0,um,DRC: minimum WG gap (ASSUMED demo value; couplers in this weakly confining stack use gaps of a few um)
+drc_heater_min_width,2.0,um,DRC: minimum HEATER width (ASSUMED demo value)
+drc_heater_min_space,5.0,um,DRC: minimum HEATER gap (ASSUMED demo value)
+drc_metal_min_width,5.0,um,DRC: minimum METAL width (ASSUMED demo value)
+drc_metal_min_space,5.0,um,DRC: minimum METAL gap (ASSUMED demo value)
+drc_angle_limit,80.0,deg,DRC: corners sharper than this are not width/space-checked (avoids false errors at polygon joints)

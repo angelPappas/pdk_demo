@@ -1,0 +1,50 @@
+# SiN demo PDK (work in progress)
+
+A silicon nitride PDK in GDSFactory for a 12-mode reconfigurable interferometer at 928 nm,
+in the style of the chip in Quandela's Ascella platform (Maring et al., Nature Photonics 2024).
+It mirrors the structure of the TFLN PDK in `pdk/tfln/`.
+
+## Technology
+
+Symmetric double-stripe SiN waveguide in SiO2 (TriPleX-like), TE polarisation, 928 nm.
+
+| Layer | Material | Thickness | Status |
+|---|---|---|---|
+| Substrate | Si | - | |
+| Bottom oxide | SiO2 | 8 µm | Placeholder, set by substrate leakage (task 5) |
+| Lower stripe | Si3N4 | 65 nm | Baseline, task 5 sweep |
+| Between stripes | SiO2 | 250 nm | Baseline, task 5 sweep |
+| Upper stripe | Si3N4 | 65 nm | Baseline, task 5 sweep |
+| Top cladding | SiO2 | 8 µm | Placeholder = heater height (task 17) |
+| Heater, routing metal | open | open | Task 17 |
+
+Stripe width: 1.0 µm (baseline). Baselines come from the QuiX 12-mode processor at 940 nm
+(de Goede et al., arXiv:2204.05768). All values live in `constants.csv`.
+
+## GDS layers
+
+| Layer | GDS | Purpose |
+|---|---|---|
+| WG | 1/0 | Both SiN stripes (patterned together) |
+| WG_TOP_REMOVE | 2/0 | Upper stripe removed (spot-size converter at the facet) |
+| HEATER | 10/0 | Resistive heater on the top cladding |
+| METAL | 11/0 | Routing to bond pads; contacts HEATER where they overlap |
+| PAD_OPEN | 12/0 | Passivation opening over bond pads |
+| DEEP_TRENCH | 20/0 | Optional thermal isolation trenches |
+| FACET | 21/0 | Chip facet / dicing line |
+| TEXT, PORT, PORT_ELECTRICAL, DEVREC, FLOORPLAN | 100–104 | Documentation, not fabricated |
+
+## Cross-sections
+
+- `wg`: double-stripe waveguide on WG, minimum radius 110 µm (baseline, task 8).
+- `metal_routing`: 10 µm METAL line with electrical ports.
+
+## DRC
+
+`python -m pdk.sin.drc` writes `sin.lydrc` (KLayout) and checks example shapes. Rule values are
+assumed demo values in `constants.csv` (`drc_*`). Still to add: heater-to-waveguide alignment,
+pad size and PAD_OPEN enclosure.
+
+## Cells
+
+None yet: added as they are designed (waveguides and bends, couplers, heaters, MZI, mesh).
