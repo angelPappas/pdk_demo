@@ -46,7 +46,12 @@ OUT = Path(__file__).with_name("bend_study")
 MODEL = Path(__file__).with_name("wg_model") / "wg_model.json"
 RADII = [30.0, 40.0, 50.0, 60.0, 75.0, 90.0, 110.0, 130.0, 150.0, 200.0]   # um
 SPAN_Y = 16.0          # wider window than for straight guides: the bent mode shifts outwards
-TARGET_NEFF = 1.52     # near TE0
+TARGET_NEFF = 1.52     # straight guide and FDTD ports: near TE0
+# Bends: in the bent frame the cladding index grows towards the outside of the curve, so
+# spurious modes trapped at the outer window edge can have n_eff ~ 1.52. Aim at TE0
+# (~1.512), ask for several modes and keep the one that best matches the straight TE0.
+BEND_TARGET_NEFF = sc.CONSTANTS["wg_neff"]      # 1.5117, straight TE0
+BEND_NUM_MODES = 6
 
 
 # ----------------------------------------------------------------------------------
@@ -62,8 +67,8 @@ def bend_solvers() -> dict:
     solvers = {"straight": sc.mode_solver(sc.waveguide(), num_modes=2, span_y=SPAN_Y,
                                           target_neff=TARGET_NEFF, grid_spec=grid)}
     for r in RADII:
-        solvers[f"R{r:g}"] = sc.mode_solver(sc.waveguide(), num_modes=2, span_y=SPAN_Y,
-                                            target_neff=TARGET_NEFF, grid_spec=grid, bend_radius=r)
+        solvers[f"R{r:g}"] = sc.mode_solver(sc.waveguide(), num_modes=BEND_NUM_MODES, span_y=SPAN_Y,
+                                            target_neff=BEND_TARGET_NEFF, grid_spec=grid, bend_radius=r)
     return solvers
 
 
@@ -100,7 +105,15 @@ def solve_all(solvers: dict, remote: bool, estimate: bool) -> dict | None:
     if estimate:
         batch.delete()
         return None
-    res = batch.run(path_dir=str(OUT / "remote_data"))
+    rd = OUT / "remote_data"
+    old = sorted(rd.glob("*.hdf5"))
+    if old:   # keep an earlier run's files apart, so --from-files reads only this run
+        keep = rd / f"previous_{len(list(rd.glob('previous_*'))) + 1}"
+        keep.mkdir(parents=True)
+        for f in old:
+            f.rename(keep / f.name)
+        print(f"earlier results moved to {keep}")
+    res = batch.run(path_dir=str(rd))
     print(f"billed cost: {batch.real_cost():.3f} FlexCredits")
     return {k: res[f"sin_bend_{k}"].modes for k in solvers}
 
@@ -143,15 +156,16 @@ def run_modes(remote: bool, estimate: bool, from_files: bool) -> None:
             continue
         d = data[key]
         print(f"R = {r:g} um: {describe(d)}")
-        try:
-            m = sc.te0_index(d, 0)
-        except RuntimeError:
-            print(f"   -> no TE-like mode at R = {r:g} um; left out")
+        # TE0 of the bend = the mode that couples best to the straight TE0
+        etas = [overlap(ds, ms, d, k) for k in range(d.n_complex.sizes["mode_index"])]
+        m = int(np.argmax(etas))
+        eta = etas[m]
+        if eta < 0.5:
+            print(f"   -> no mode resembling TE0 at R = {r:g} um (best overlap {eta:.2g}); left out")
             rows.append(dict(radius_um=r))
             continue
         n = complex(d.n_complex.isel(f=0, mode_index=m).values)
         loss_cm = sc.loss_db_per_cm(n)
-        eta = overlap(ds, ms, d, m)
         e2 = np.abs(fields(d, m)[0]["Ey"]) ** 2
         y = np.asarray(d.Ey.y)
         rows.append(dict(
