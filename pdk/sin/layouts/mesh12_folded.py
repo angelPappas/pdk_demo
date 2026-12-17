@@ -24,6 +24,8 @@ Electrical: lower-band heaters are wired to pads on the bottom edge, upper-band 
 top edge (no wire crosses the other band). Same nested lanes and river routing as the straight
 chip, so the routing is crossing-free; DRC and connectivity are checked after generation.
 
+Self-contained: this file and the PDK cells (pdk/sin/cells) build the chip.
+
 Run from the repository root:
     python -m pdk.sin.layouts.mesh12_folded
 writes gds/sin_mesh12_folded.gds, gds/sin_mesh12_folded_pinmap.csv, gds/sin_mesh12_folded_delays.csv
@@ -32,6 +34,7 @@ writes gds/sin_mesh12_folded.gds, gds/sin_mesh12_folded_pinmap.csv, gds/sin_mesh
 from __future__ import annotations
 
 import csv
+from pathlib import Path
 
 import gdsfactory as gf
 import numpy as np
@@ -41,10 +44,20 @@ from ..cells.bend_euler import bend_euler
 from ..cells.bend_s import bend_s
 from ..cells.directional_coupler import directional_coupler
 from ..cells.edge_coupler import edge_coupler
-from ..cells.phase_shifter import phase_shifter
+from ..cells.phase_shifter import bond_pad, phase_shifter
 from ..constants import CONSTANTS as C
+from ..cross_sections import wg
 from ..layers import LAYER
-from .mesh12_chip import CHIP_L, CHIP_W, FP, N, OUT, P, _straight, assign_lanes, route
+
+N = 12                        # modes
+P = C["mode_pitch"]           # 20 um waveguide pitch in the mesh
+FP = C["fiber_pitch"]         # 127 um fiber-array pitch
+CHIP_L, CHIP_W = C["chip_length"], C["chip_width"]
+WIRE = C["metal_route_width"]
+LANE = WIRE + 10.0            # wire pitch in the routing
+PAD_P = C["pad_pitch"]
+EXIT = 250.0                  # wires leave a band and turn into the fan-out beyond +-EXIT of its centre
+OUT = Path(__file__).resolve().parents[3] / "gds"
 
 Q = 3 * P                     # pitch of the right turn in the fold (cancels the three left turns)
 RB = C["wg_radius"]           # footprint radius of the innermost bend
@@ -55,6 +68,68 @@ IO_FAN = 800.0                # S-bend fans 127 <-> 20 um at the facet
 X0 = 2000.0                   # start of the lower band
 Y_L = -1500.0                 # lower-band centre line
 NG = C["wg_ng"]
+
+
+# ----------------------------------------------------------------------------- helpers
+def _straight(length: float) -> gf.Component:
+    return gf.components.straight(length=length, cross_section=wg())
+
+
+def _seg(c: gf.Component, a: tuple, b: tuple, w: float = WIRE) -> None:
+    """Axis-aligned METAL segment from a to b, extended by w/2 so segments overlap at corners."""
+    (x0, y0), (x1, y1) = a, b
+    h = w / 2
+    xa, xb = sorted((x0, x1))
+    ya, yb = sorted((y0, y1))
+    c.add_polygon([(xa - h, ya - h), (xb + h, ya - h), (xb + h, yb + h), (xa - h, yb + h)], layer=LAYER.METAL)
+
+
+def assign_lanes(leads: list[dict]) -> None:
+    """Lane x for each lead. Leads of one column, kind and end share a set of lanes going
+    outward from the contacts (e1 to the left, e2 to the right); the heater nearest its pad
+    edge takes the lane nearest the contact, so the vertical runs never cross a stub."""
+    groups: dict[tuple, list[dict]] = {}
+    for d in leads:
+        groups.setdefault((d.get("band", 0), d["col"], d["kind"], d["lead"], d["side"]), []).append(d)
+    first = C["heater_contact"] / 2 + 15.0                     # contact edge to first lane centre: 15 um
+    for (band, col, kind, lead, side), g in groups.items():
+        g.sort(key=lambda d: -side * d["y"])                   # nearest to its pad edge first
+        sgn = -1 if lead == "e1" else 1
+        for k, d in enumerate(g):
+            d["lane_x"] = d["x"] + sgn * (first + k * LANE)
+
+
+def route(c: gf.Component, leads: list[dict], x_center: float = CHIP_L / 2, pad_y: float = CHIP_W / 2 - 250.0,
+          y0: float = 0.0, prefix: str = "") -> list[dict]:
+    """River-route each side's leads to a row of pads centred on x_center at y0 +- pad_y;
+    returns the pin map. Horizontal levels start EXIT + 50 um from y0."""
+    pins = []
+    for side in (1, -1):
+        ws = sorted((d for d in leads if d["side"] == side), key=lambda d: d["lane_x"])
+        n = len(ws)
+        if not n:
+            continue
+        pads_x = [x_center + (k - (n - 1) / 2) * PAD_P for k in range(n)]
+        right = [i for i, d in enumerate(ws) if pads_x[i] > d["lane_x"] + 1e-6]
+        left = [i for i, d in enumerate(ws) if pads_x[i] < d["lane_x"] - 1e-6]
+        level = {}
+        for r, i in enumerate(right):                          # right-movers: first ones highest
+            level[i] = EXIT + 50 + (len(right) - 1 - r) * LANE
+        for r, i in enumerate(left):                           # left-movers: last ones highest
+            level[i] = EXIT + 50 + r * LANE
+        for i, d in enumerate(ws):
+            h = y0 + side * level.get(i, EXIT + 50)
+            px, py = pads_x[i], y0 + side * pad_y
+            pts = [(d["x"], d["y"]), (d["lane_x"], d["y"]), (d["lane_x"], h), (px, h), (px, py)]
+            for a, b in zip(pts[:-1], pts[1:]):
+                if a != b:
+                    _seg(c, a, b)
+            p = c << bond_pad()
+            p.dmove((px, py))
+            pins.append(dict(pad=f"{prefix}{'T' if side > 0 else 'B'}{i + 1:03d}", pad_x=round(px, 1), pad_y=py,
+                             column=d["col"], mode=d["row"], heater=d["kind"],
+                             terminal="left" if d["lead"] == "e1" else "right"))
+    return pins
 
 
 def _walk(c: gf.Component, port: gf.Port, steps: list) -> tuple[gf.Port, float]:
@@ -207,7 +282,7 @@ def mesh12_folded() -> gf.Component:
     for d in leads_up:
         # rotated by 180 deg about the origin, then moved to (x_ur, y_u); local e1 lanes go -x,
         # which becomes +x on the chip, so the lanes are assigned in local coordinates first
-        leads.append(dict(d, band=1, side=-1, _up=True))
+        leads.append(dict(d, band=1, side=-1))
     lo = [d for d in leads if d["band"] == 0]
     up = [d for d in leads if d["band"] == 1]
     assign_lanes(lo)
@@ -235,12 +310,12 @@ def mesh12_folded() -> gf.Component:
 def _write(pins, fold_len, io) -> None:
     OUT.mkdir(exist_ok=True)
     with open(OUT / "sin_mesh12_folded_pinmap.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(pins[0]))
+        w = csv.DictWriter(f, fieldnames=list(pins[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(pins)
     ref = max(fold_len)
     with open(OUT / "sin_mesh12_folded_delays.csv", "w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["mode", "fold_length_um", "fold_short_of_longest_um", "fold_delay_spread_ps",
                     "in_fan_length_um", "out_fan_length_um"])
         fans = {(d["mode"], d["port"]): d["fan_length"] for d in io}
