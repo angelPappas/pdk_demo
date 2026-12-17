@@ -10,7 +10,8 @@ Rule values live in constants.csv (single source of truth, rows ``drc_*``). This
 The minimum bend radius is not a layout-polygon rule: it stays in the cross-section
 (``radius_min`` in cross_sections.py), where gdsfactory checks it when routing.
 
-Run ``python -m pdk.sin.drc`` to write the deck and check every PDK cell plus one deliberately bad cell.
+Run ``python -m pdk.sin.drc`` to write the deck and the KLayout layer properties (sin.lyp), and
+check every PDK cell plus one deliberately bad cell.
 """
 
 from __future__ import annotations
@@ -100,6 +101,11 @@ if __name__ == "__main__":
     from .cross_sections import metal_routing, wg
 
     print("wrote", write_drc_deck(Path(__file__).with_name("sin.lydrc")))
+    from .layer_views import LAYER_VIEWS
+
+    lyp = Path(__file__).with_name("sin.lyp")
+    LAYER_VIEWS.to_lyp(lyp)
+    print("wrote", lyp, "(KLayout layer colours: File > Load Layer Properties, or klayout -l sin.lyp)")
     from .cells.bend_euler import bend_euler, bend_euler_180
     from .cells.bend_s import bend_s
     from .cells.directional_coupler import directional_coupler
