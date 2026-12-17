@@ -104,6 +104,7 @@ if __name__ == "__main__":
     from .cells.bend_s import bend_s
     from .cells.directional_coupler import directional_coupler
     from .cells.edge_coupler import edge_coupler
+    from .cells.phase_shifter import bond_pad, phase_shifter
     from .cells.straight import straight
 
     cells = {
@@ -113,6 +114,8 @@ if __name__ == "__main__":
         "bend_s": bend_s(),
         "directional_coupler": directional_coupler(),
         "edge_coupler": edge_coupler(),
+        "phase_shifter": phase_shifter(),
+        "bond_pad": bond_pad(),
         "metal route": gf.components.straight(length=200, cross_section=metal_routing()),
         "BAD: 0.5 um wg": gf.components.straight(length=200, cross_section=wg(width=0.5)),
         "BAD: 2 um metal": gf.components.straight(length=200, cross_section=metal_routing(width=2)),

@@ -1,0 +1,13 @@
+pad,pad_x,pad_y,column,mode,heater,terminal
+T001,4175.0,4500.0,0,1,theta,left
+T002,4325.0,4500.0,0,1,theta,left
+T003,4475.0,4500.0,0,3,theta,left
+T004,4625.0,4500.0,0,3,theta,right
+T005,4775.0,4500.0,0,1,theta,right
+T006,4925.0,4500.0,0,1,theta,right
+T007,5075.0,4500.0,0,1,phi,left
+T008,5225.0,4500.0,0,1,phi,left
+T009,5375.0,4500.0,0,3,phi,left
+T010,5525.0,4500.0,0,3,phi,right
+T011,5675.0,4500.0,0,1,phi,right
+T012,5825.0,4500.0,0,1,phi,right
