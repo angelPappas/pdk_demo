@@ -163,7 +163,7 @@ def plot_modes(df: pd.DataFrame) -> None:
 # ----------------------------------------------------------------------------------
 LEAD = 2.0
 W_SPLIT = 0.32                 # um: the taper's cells are fine from the tip up to this width
-N_TIP_CELLS, N_REST_CELLS = 120, 40
+N_TIP_CELLS, N_REST_CELLS = 80, 30
 NOMINAL_TAPER = 300.0          # um; the sweep scales it
 TAPER_SCALES = [0.1, 0.2, 0.33, 0.5, 0.67, 1.0, 1.33, 1.67, 2.0, 3.0]
 
@@ -175,6 +175,11 @@ def taper_sim(tip: float):
     W_SPLIT) gets N_TIP_CELLS cells (~1 nm of width per cell) and the rest N_REST_CELLS.
     Stepping between cells costs a little light even for an infinitely long taper; that
     floor shows up as loss that stops falling with length, so check the long-length end.
+
+    No Si substrate: in the EME's mode planes it produces a dense set of lossy substrate
+    modes near the target index that crowd out the guided mode (first run, 2026-12-17).
+    Its real effect, leakage at the tip, is ~4 dB/cm over a few tens of um (step 1), i.e.
+    < 0.02 dB. Mode planes have PML; mirror symmetry in y (TE0: odd, PEC) and z (even, PMC).
     """
     w = C["wg_width"]
     x0, x1 = 0.0, NOMINAL_TAPER
@@ -183,7 +188,7 @@ def taper_sim(tip: float):
                       (x1 + LEAD + 5, w / 2), (x1, w / 2), (x0, tip / 2), (x0 - LEAD - 5, tip / 2)])
     structs = [td.Structure(geometry=td.PolySlab(vertices=verts, slab_bounds=(z0, z1), axis=2), medium=sc.SIN)
                for z0, z1 in sc.stripe_z()]
-    mode_spec = td.EMEModeSpec(num_modes=4, target_neff=1.49)
+    mode_spec = td.EMEModeSpec(num_modes=4, target_neff=1.50, num_pml=(12, 12))
     grid = td.EMECompositeGrid(
         subgrids=[td.EMEUniformGrid(num_cells=1, mode_spec=mode_spec),
                   td.EMEUniformGrid(num_cells=N_TIP_CELLS, mode_spec=mode_spec),
@@ -196,8 +201,8 @@ def taper_sim(tip: float):
     factors[:, 1:-1] = np.array(TAPER_SCALES)[:, None]
     zlo, zhi = sc.stripe_z()[0][0], sc.stripe_z()[1][1]
     return td.EMESimulation(
-        center=((x0 - LEAD + x1 + LEAD) / 2, 0, CENTER_Z), size=(x1 - x0 + 2 * LEAD, SPAN_Y, SPAN_Z),
-        medium=sc.SIO2, structures=structs + [sc.substrate()], axis=0,
+        center=((x0 - LEAD + x1 + LEAD) / 2, 0, 0), size=(x1 - x0 + 2 * LEAD, SPAN_Y, 14.0),
+        medium=sc.SIO2, structures=structs, axis=0, symmetry=(0, -1, 1),
         freqs=[sc.freq(0.918), sc.freq(), sc.freq(0.938)],
         eme_grid_spec=grid, sweep_spec=td.EMELengthSweep(scale_factors=factors.tolist()),
         store_port_modes=True,
