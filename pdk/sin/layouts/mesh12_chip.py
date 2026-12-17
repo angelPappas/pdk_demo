@@ -1,4 +1,6 @@
-"""12-mode Clements mesh chip (16 x 22 mm), after the 940 nm QuiX processor (de Goede 2022).
+"""Straight (unfolded) 12-mode Clements mesh chip (16 x 22 mm). Superseded by the folded
+layout in mesh12_folded.py, which follows the reference chip (the Ascella supplementary
+states that its interferometer is folded); kept as an alternative and for its helpers.
 
 Optical path, left to right:
     12 edge couplers at the fiber pitch (127 um)  ->  S-bend fan to the mesh pitch (20 um)
@@ -48,6 +50,7 @@ PAD_Y = CHIP_W / 2 - 250.0             # pad-row centre from the chip centre lin
 FAN_L = 800.0                          # S-bend fan 127 um <-> 20 um
 EXIT = 250.0                           # leads turn into the fan-out above |y| = EXIT
 OUT = Path(__file__).resolve().parents[3] / "gds"
+STRAIGHT_HEATER = 380.0                # heater length that fits 12 straight columns in 22 mm
 
 
 def row_y(i: int) -> float:
@@ -75,7 +78,7 @@ def _seg(c: gf.Component, a: tuple, b: tuple, w: float = WIRE) -> None:
 def mesh(c: gf.Component, x0: float) -> tuple[float, list[dict]]:
     """Place the 12 columns from x0; return the mesh length and the heater leads."""
     dc = directional_coupler()
-    ps = phase_shifter()
+    ps = phase_shifter(length=STRAIGHT_HEATER)
     if abs(dc.info["port_separation"] - P) > 1e-6:
         raise ValueError("the coupler's port separation must equal the mode pitch")
     l_dc = dc.ports["o3"].dcenter[0]
@@ -121,9 +124,9 @@ def assign_lanes(leads: list[dict]) -> None:
     edge takes the lane nearest the contact, so the vertical runs never cross a stub."""
     groups: dict[tuple, list[dict]] = {}
     for d in leads:
-        groups.setdefault((d["col"], d["kind"], d["lead"], d["side"]), []).append(d)
+        groups.setdefault((d.get("band", 0), d["col"], d["kind"], d["lead"], d["side"]), []).append(d)
     first = C["heater_contact"] / 2 + 15.0                     # contact edge to first lane centre: 15 um
-    for (col, kind, lead, side), g in groups.items():
+    for (band, col, kind, lead, side), g in groups.items():
         g.sort(key=lambda d: -side * d["y"])                   # nearest to its pad edge first
         sgn = -1 if lead == "e1" else 1
         for k, d in enumerate(g):

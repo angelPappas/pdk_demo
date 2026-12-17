@@ -31,8 +31,12 @@ def bend_euler(
     width: float = CONSTANTS["wg_width"],
 ) -> gf.Component:
     """90 deg Euler bend, footprint `radius` x `radius` (um). o1 heading +x at (0, 0),
-    o2 heading +y at (radius, radius). Default 110 um: ~0.0007 dB (task 8)."""
-    c = gf.components.bend_euler(radius=radius, angle=90, p=P_EULER, cross_section=wg(width=width, radius=radius))
+    o2 heading +y at (radius, radius). Default 110 um: ~0.0007 dB (task 8).
+    Bends larger than 150 um are drawn with npoints = 400, so one polygon stays well under the
+    GDS limit of ~4000 vertices (segments < 2 um, deviation from the curve < 1 nm)."""
+    npoints = 400 if radius > 150 else None
+    c = gf.components.bend_euler(radius=radius, angle=90, p=P_EULER, npoints=npoints,
+                                 cross_section=wg(width=width, radius=radius))
     return _check(c)
 
 

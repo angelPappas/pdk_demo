@@ -29,7 +29,7 @@ fiber_mfd,5.6,um,Fiber mode-field diameter at 928 nm (ASSUMED: PM780-HP; 5.3 um 
 ec_tip_width,0.22,um,Edge coupler: width of both stripes at the facet (task 14: 0.40 dB overlap with the fiber mode; 0.20/0.24 um tips give 0.44/0.59 dB)
 heater_width,6.0,um,Heater width (task 17: 3-10 um changes P_pi only 129-145 mW; mainly trades voltage against current)
 heater_thickness,0.15,um,Heater metal thickness (ASSUMED: Pt thin film)
-heater_length,380.0,um,Heater length (resistive part), set by fitting 12 mesh columns in the 22 mm chip; P_pi does not depend on it (2D)
+heater_length,1000.0,um,Heater length (resistive part), as the QuiX chips (1 mm); fits 12 columns in the folded 22 mm chip. P_pi does not depend on it (2D)
 heater_resistivity,2.0e-7,ohm m,Heater film resistivity (ASSUMED: thin-film Pt is ~2x bulk 1.06e-7)
 ec_taper_length,600.0,um,Edge coupler: linear taper length tip -> wg_width (task 14 EME: 0.29 dB at 928 nm; 300/900 um: 0.44/0.18 dB; a two-section taper is a later optimization)
 ec_overhang,10.0,um,Edge coupler: straight tip section beyond the facet line (dicing/polishing tolerance)
