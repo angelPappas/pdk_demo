@@ -140,21 +140,29 @@ def run_thermal(estimate: bool) -> None:
 # Phase from the temperature map (local)
 # ----------------------------------------------------------------------------------
 def tri_interpolator(points: np.ndarray, cells: np.ndarray, values: np.ndarray):
-    """Function (y, z) -> value on the grid y x z, linear inside the triangle mesh and
-    nearest-node outside it. Built once, so each call is vectorised (fast)."""
-    import matplotlib.tri as mtri
+    """Function (y, z) -> value on the grid y x z: linear interpolation on a Delaunay
+    triangulation of the mesh nodes, nearest node outside it. Built once, then each call is
+    vectorised. Tidy3D's own triangles are not used: its mesh repeats nodes along material
+    boundaries, which matplotlib rejects as an invalid triangulation; repeated nodes are merged
+    here (temperature is continuous, so they carry the same value)."""
+    from scipy.interpolate import LinearNDInterpolator
     from scipy.spatial import cKDTree
 
-    tri = mtri.Triangulation(points[:, 0], points[:, 1], cells)
-    lin = mtri.LinearTriInterpolator(tri, values)
-    tree = cKDTree(points)
+    if points.shape[1] == 3:                                   # keep the two in-plane coordinates
+        points = points[:, [k for k in range(3) if np.ptp(points[:, k]) > 0][:2]]
+    key = np.round(points, 6)
+    uniq, inv = np.unique(key, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    vals = np.bincount(inv, weights=values) / np.bincount(inv)
+    lin = LinearNDInterpolator(uniq, vals)
+    tree = cKDTree(uniq)
 
     def f(y, z):
         yy, zz = np.meshgrid(np.atleast_1d(y), np.atleast_1d(z), indexing="ij")
-        out = np.ma.filled(lin(yy, zz).astype(float), np.nan)
+        out = lin(yy, zz)
         bad = ~np.isfinite(out)
         if bad.any():
-            out[bad] = values[tree.query(np.column_stack([yy[bad], zz[bad]]))[1]]
+            out[bad] = vals[tree.query(np.column_stack([yy[bad], zz[bad]]))[1]]
         return np.squeeze(out)
 
     return f
