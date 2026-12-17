@@ -56,6 +56,7 @@ CHIP_L, CHIP_W = C["chip_length"], C["chip_width"]
 WIRE = C["metal_route_width"]
 LANE = WIRE + 10.0            # wire pitch in the routing
 PAD_P = C["pad_pitch"]
+PAD_SIZE = C["pad_size"]
 EXIT = 250.0                  # wires leave a band and turn into the fan-out beyond +-EXIT of its centre
 OUT = Path(__file__).resolve().parents[3] / "gds"
 
@@ -126,7 +127,10 @@ def route(c: gf.Component, leads: list[dict], x_center: float = CHIP_L / 2, pad_
                     _seg(c, a, b)
             p = c << bond_pad()
             p.dmove((px, py))
-            pins.append(dict(pad=f"{prefix}{'T' if side > 0 else 'B'}{i + 1:03d}", pad_x=round(px, 1), pad_y=py,
+            name = f"{prefix}{'T' if side > 0 else 'B'}{i + 1:03d}"
+            t = c << gf.components.text(text=name, size=30, layer=LAYER.TEXT)
+            t.dmove((px - 40, py + side * (PAD_SIZE / 2 + 15) - (30 if side < 0 else 0)))   # outer side of the pad
+            pins.append(dict(pad=name, pad_x=round(px, 1), pad_y=py,
                              column=d["col"], mode=d["row"], heater=d["kind"],
                              terminal="left" if d["lead"] == "e1" else "right"))
     return pins
