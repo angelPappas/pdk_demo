@@ -20,6 +20,7 @@ Run from the repository root:
     uv run --group sim python -m simulations.sin.edge_coupler eme --estimate
     uv run --group sim python -m simulations.sin.edge_coupler eme
     uv run --group sim python -m simulations.sin.edge_coupler eme --from-file
+    uv run --group sim python -m simulations.sin.edge_coupler eme --diagnose    # port modes, S21 (free)
 """
 
 from __future__ import annotations
@@ -209,11 +210,44 @@ def taper_sim(tip: float):
     )
 
 
+def core_fraction(modes, m: int, f: int, radius: float = 4.0) -> float:
+    """Fraction of |E|^2 within `radius` um of the waveguide (y = 0, z = 0)."""
+    e2 = 0.0
+    for c in ("Ey", "Ez"):
+        a = np.squeeze(np.asarray(getattr(modes, c).isel(mode_index=m, f=f).values))
+        e2 = e2 + np.abs(a) ** 2
+    y, z = np.asarray(modes.Ey.y), np.asarray(modes.Ey.z)
+    da = np.gradient(y)[:, None] * np.gradient(z)[None, :]
+    inside = (y[:, None] ** 2 + z[None, :] ** 2) < radius**2
+    return float(np.sum(e2 * da * inside) / np.sum(e2 * da))
+
+
 def te0_of(modes, f: int) -> int:
+    """The waveguide's TE0: TE-like, and the most concentrated on the waveguide. (The Si
+    substrate is inside the window and guides modes of much higher index, n ~ 3.5, which
+    absorb strongly at 928 nm; picking the highest-index TE mode would select those.)"""
     tef = np.asarray(modes.pol_fraction.te.isel(f=f).values)
-    n = np.asarray(modes.n_complex.isel(f=f).values).real
-    cand = [m for m in range(len(n)) if tef[m] > 0.5]
-    return max(cand, key=lambda m: n[m])
+    n = len(tef)
+    cand = [m for m in range(n) if tef[m] > 0.5] or list(range(n))
+    return max(cand, key=lambda m: core_fraction(modes, m, f))
+
+
+def diagnose_eme(data) -> None:
+    """Port modes and the TE0 -> all-modes transmission at the nominal length (free)."""
+    p1, p2 = data.port_modes_tuple
+    si = TAPER_SCALES.index(1.0)
+    for fi, wl in enumerate((0.918, 0.928, 0.938)):
+        print(f"--- {wl * 1e3:.0f} nm")
+        for name, pm in (("port 1 (tip)", p1), ("port 2 (1.0 um)", p2)):
+            nc = np.asarray(pm.n_complex.isel(f=fi).values).ravel()
+            tef = np.asarray(pm.pol_fraction.te.isel(f=fi).values).ravel()
+            cf = [core_fraction(pm, m, fi) for m in range(len(nc))]
+            print(f"{name}: n_eff {np.round(nc, 5)}")
+            print(f"{' ' * len(name)}  TE fraction {np.round(tef, 3)}  core fraction {np.round(cf, 3)}"
+                  f"  -> TE0 = mode {te0_of(pm, fi)}")
+        s = np.asarray(data.smatrix.S21.isel(f=fi, sweep_index=si).transpose("mode_index_out", "mode_index_in").values)
+        print("|S21|^2 (rows out, columns in):")
+        print(np.round(np.abs(s) ** 2, 4))
 
 
 def analyse_eme(data, tip: float) -> pd.DataFrame:
@@ -268,6 +302,7 @@ if __name__ == "__main__":
     ap.add_argument("--plot-only", action="store_true")
     ap.add_argument("--estimate", action="store_true")
     ap.add_argument("--from-file", action="store_true")
+    ap.add_argument("--diagnose", action="store_true", help="eme: print port modes and S21 from the saved file")
     ap.add_argument("--tip", type=float, default=C.get("ec_tip_width", None), help="tip width for the EME (um)")
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
@@ -275,4 +310,7 @@ if __name__ == "__main__":
         df = pd.read_csv(OUT / "tip_modes.csv") if args.plot_only else run_modes()
         plot_modes(df)
     else:
-        run_eme(float(args.tip), args.estimate, args.from_file)
+        if args.diagnose:
+            diagnose_eme(td.EMESimulationData.from_file(str(OUT / "taper_eme.hdf5")))
+        else:
+            run_eme(float(args.tip), args.estimate, args.from_file)
