@@ -25,6 +25,8 @@ top edge (no wire crosses the other band). Same nested lanes and river routing a
 chip, so the routing is crossing-free; DRC and connectivity are checked after generation.
 
 Self-contained: this file and the PDK cells (pdk/sin/cells) build the chip.
+Numbering on the layout and in the CSVs starts at 1 (modes 1-12, columns 1-12); the code
+inside counts from 0.
 
 Run from the repository root:
     python -m pdk.sin.layouts.mesh12_folded
@@ -131,7 +133,7 @@ def route(c: gf.Component, leads: list[dict], x_center: float = CHIP_L / 2, pad_
             t = c << gf.components.text(text=name, size=30, layer=LAYER.TEXT)
             t.dmove((px - 40, py + side * (PAD_SIZE / 2 + 15) - (30 if side < 0 else 0)))   # outer side of the pad
             pins.append(dict(pad=name, pad_x=round(px, 1), pad_y=py,
-                             column=d["col"], mode=d["row"], heater=d["kind"],
+                             column=d["col"] + 1, mode=d["row"] + 1, heater=d["kind"],
                              terminal="left" if d["lead"] == "e1" else "right"))
     return pins
 
@@ -276,7 +278,7 @@ def mesh12_folded() -> gf.Component:
             s.dmove((l_ec, fy))
             b = c << bend_s(dy=ry - fy, length=IO_FAN)
             b.dmove((x_band - IO_FAN, fy))
-            t = c << gf.components.text(text=str(i), size=40, layer=LAYER.TEXT)
+            t = c << gf.components.text(text=str(i + 1), size=40, layer=LAYER.TEXT)
             t.dmove((l_ec + 50, fy + 12))                      # mode number above its fiber waveguide
             io.append(dict(mode=i, port="in" if sgn > 0 else "out", fiber_y=round(fy, 2),
                            fan_length=float(b.cell.info["path_length"]), lead_straight=x_band - IO_FAN - l_ec))
@@ -303,7 +305,7 @@ def mesh12_folded() -> gf.Component:
                   layer=LAYER.FLOORPLAN)
     c.add_polygon([(-0.5, -CHIP_W / 2), (0.5, -CHIP_W / 2), (0.5, CHIP_W / 2), (-0.5, CHIP_W / 2)], layer=LAYER.FACET)
     for txt, xy, size in (("SIN_DEMO folded 12-mode Clements mesh  928 nm", (2500, -75), 150),
-                          ("IN 0-11", (150, Y_L - 950), 60), ("OUT 0-11", (150, y_u + 850), 60)):
+                          ("IN 1-12", (150, Y_L - 950), 60), ("OUT 1-12", (150, y_u + 850), 60)):
         t = c << gf.components.text(text=txt, size=size, layer=LAYER.TEXT)
         t.dmove(xy)
     for k, v in dict(pins=len(pins), heaters=len(leads) // 2, x_fold_end=round(x3 + RB + (N - 1) * P, 1),
@@ -326,7 +328,7 @@ def _write(pins, fold_len, io) -> None:
                     "in_fan_length_um", "out_fan_length_um"])
         fans = {(d["mode"], d["port"]): d["fan_length"] for d in io}
         for i, L in enumerate(fold_len):
-            w.writerow([i, round(L, 3), round(ref - L, 3), round((ref - L) * 1e-6 * NG / 3e8 * 1e12, 4),
+            w.writerow([i + 1, round(L, 3), round(ref - L, 3), round((ref - L) * 1e-6 * NG / 3e8 * 1e12, 4),
                         round(fans[(i, "in")], 3), round(fans[(i, "out")], 3)])
 
 
