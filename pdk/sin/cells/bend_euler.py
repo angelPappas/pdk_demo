@@ -47,6 +47,8 @@ def bend_euler_180(
 ) -> gf.Component:
     """180 deg Euler bend (U-turn). o1 at (0, 0) and o2 at (0, 2 x radius), both facing -x,
     so light enters heading +x and leaves heading -x. Used for loop-backs and, in concentric
-    sets, for the fold of the mesh. Default 110 um: tightest radius ~100 um."""
-    c = gf.components.bend_euler(radius=radius, angle=180, p=P_EULER, cross_section=wg(width=width, radius=radius))
+    sets, for the fold of the mesh. Default 110 um: tightest radius ~100 um.
+    Drawn with npoints = 600 so the polygon stays under the GDS limit of ~4000 vertices."""
+    c = gf.components.bend_euler(radius=radius, angle=180, p=P_EULER, npoints=600,
+                                 cross_section=wg(width=width, radius=radius))
     return _check(c)

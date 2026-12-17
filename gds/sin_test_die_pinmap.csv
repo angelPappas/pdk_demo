@@ -1,13 +1,25 @@
-pad,pad_x,pad_y,column,mode,heater,terminal
-T001,4175.0,4500.0,0,1,theta,left
-T002,4325.0,4500.0,0,1,theta,left
-T003,4475.0,4500.0,0,3,theta,left
-T004,4625.0,4500.0,0,3,theta,right
-T005,4775.0,4500.0,0,1,theta,right
-T006,4925.0,4500.0,0,1,theta,right
-T007,5075.0,4500.0,0,1,phi,left
-T008,5225.0,4500.0,0,1,phi,left
-T009,5375.0,4500.0,0,3,phi,left
-T010,5525.0,4500.0,0,3,phi,right
-T011,5675.0,4500.0,0,1,phi,right
-T012,5825.0,4500.0,0,1,phi,right
+pad,pad_x,pad_y,structure,terminal
+P001,1672.3,-1158.7,10. MZI-H  heater 250 um,heater left
+P002,1942.3,-1158.7,10. MZI-H  heater 250 um,heater right
+P003,1672.3,-271.2,11. MZI-H  heater 1000 um,heater left
+P004,2692.3,-271.2,11. MZI-H  heater 1000 um,heater right
+P005,1672.3,616.3,12. MZI-H  heater 2000 um,heater left
+P006,3692.3,616.3,12. MZI-H  heater 2000 um,heater right
+P007,1672.3,1503.8,13. MZI-H  heater 1000 um  no trench,heater left
+P008,2692.3,1503.8,13. MZI-H  heater 1000 um  no trench,heater right
+P009,1672.3,2391.3,14. XT  heaters 40 um apart,victim heater left
+P010,2692.3,2391.3,14. XT  heaters 40 um apart,victim heater right
+P011,1672.3,2951.3,14. XT  heaters 40 um apart,aggressor heater left
+P012,2692.3,2951.3,14. XT  heaters 40 um apart,aggressor heater right
+P013,1672.3,3679.8,15. XT  heaters 160 um apart,victim heater left
+P014,2692.3,3679.8,15. XT  heaters 160 um apart,victim heater right
+P015,1672.3,4359.8,15. XT  heaters 160 um apart,aggressor heater left
+P016,2692.3,4359.8,15. XT  heaters 160 um apart,aggressor heater right
+P017,1672.3,5060.3,16. XT  heaters 40 um apart  no trench,victim heater left
+P018,2692.3,5060.3,16. XT  heaters 40 um apart  no trench,victim heater right
+P019,1672.3,5620.3,16. XT  heaters 40 um apart  no trench,aggressor heater left
+P020,2692.3,5620.3,16. XT  heaters 40 um apart  no trench,aggressor heater right
+P021,1790.0,6348.8,17. KELVIN  heater 1000 um  taps 500 um apart,current +
+P022,2810.0,6348.8,17. KELVIN  heater 1000 um  taps 500 um apart,current -
+P023,2050.0,6848.8,17. KELVIN  heater 1000 um  taps 500 um apart,voltage +
+P024,2550.0,6848.8,17. KELVIN  heater 1000 um  taps 500 um apart,voltage -

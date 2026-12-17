@@ -1,18 +1,24 @@
-"""Test die for the SiN 12-mode chip: one 10 x 10 mm die with the building blocks measured
-on their own. All light goes in and out through edge couplers at the 127 um fiber pitch.
+"""Test die for the SiN 12-mode chip: directional couplers and heaters, folded like the chip (5 x 15 mm).
 
-From bottom to top:
-  EC_REF     straight waveguides facet to facet (edge-coupler loss reference: 2 x EC + 10 mm wg)
-  CUTBACK    loop-backs (in and out on the left facet, fibers 254 um apart) with 2, 6, 12 and
-             18 mm of waveguide and the same two 90-degree bends -> propagation loss
-  BENDS      loop-backs of the same total length (16 mm) with 0, 2, 4 and 8 bumps (4 Euler bends each)
-             -> loss per bend
-  DC         directional couplers facet to facet: straight length 147.3 / 157.3 / 167.3 um and
-             gap 1.05 / 1.10 um (smaller gaps would break the 1.0 um spacing rule) -> split vs length and gap
-  MZI        one MZI exactly as in the mesh (theta and phi heaters, trenches) -> P_pi, V_pi,
-             extinction ratio
-  XTALK      two such MZIs at the mesh pitch (20 um) -> thermal crosstalk (task 18)
-Heaters are wired to pads along the top edge, with the same routing as the chip.
+Every structure is folded: inputs and outputs are on the left facet (edge couplers at 127 um
+pitch), and the outputs make a concentric U-turn at the right end of the structure and run back
+above it. Each fiber carries a label (in1, in2, ..., out1, out2, ...): outN continues inN's row
+after the structure. Heater pads sit next to their structure, for probe needles.
+
+Directional couplers (the chip's coupler: 20 um port separation, same S-bends)
+  DC-L   straight length 0, 80, 157.3 (design), 240, 400 um at the design gap: bar/cross
+         oscillation -> coupling per um and the S-bends' share
+  DC-G   gap 1.05, 1.20 um at the design length (smaller gaps break the 1.0 um DRC rule)
+  UMZI   two design couplers with 100 / 200 um extra length in one arm: fringes over a laser
+         sweep, whose extinction measures the split ratio precisely
+Heaters (the chip's phase shifter: Pt on 5 um cladding, trenches 6-14 um either side)
+  MZI-H  MZI with a 250, 1000, 2000 um heater, and 1000 um without trenches: P_pi (expected
+         independent of length), V_pi, extinction, trench effect
+  XT     two heated MZIs stacked as in the mesh (the upper MZI's unheated arm between the
+         heaters), heaters 40 (as in the mesh) and 160 um apart, and 40 um without trenches:
+         heat one, read the other -> thermal crosstalk
+  KELVIN 1000 um heater strip with two current and two voltage pads: film resistivity
+Numbering of structures, fibers and pads starts at 1; gds/sin_test_die_pinmap.csv lists every pad.
 
 Run from the repository root:
     python -m pdk.sin.layouts.test_die      -> gds/sin_test_die.gds, gds/sin_test_die_pinmap.csv
@@ -24,88 +30,33 @@ import csv
 from pathlib import Path
 
 import gdsfactory as gf
+import numpy as np
 
 from .. import pdk  # noqa: F401  (activates the PDK)
-from ..cells.bend_euler import bend_euler
+from ..cells.bend_euler import bend_euler_180
 from ..cells.bend_s import bend_s
 from ..cells.directional_coupler import directional_coupler
 from ..cells.edge_coupler import edge_coupler
-from ..cells.phase_shifter import phase_shifter
+from ..cells.phase_shifter import bond_pad, phase_shifter
 from ..constants import CONSTANTS as C
+from ..cross_sections import wg
 from ..layers import LAYER
-from .mesh12_chip import _straight, assign_lanes, route
 
-DIE_L, DIE_W = 10000.0, 10000.0
-FP, P = C["fiber_pitch"], C["mode_pitch"]
-FAN_L = 400.0
+DIE_L, DIE_W = 5000.0, 15000.0
+P, FP = C["mode_pitch"], C["fiber_pitch"]
+WIRE = C["metal_route_width"]
+PAD = C["pad_size"]
+IO_FAN = 400.0                 # S-bend fans 127 <-> 20 um
+PAD_OFF = 250.0                # pad centre from the row centre line (up or down)
+RB = C["wg_radius"]            # smallest U-turn footprint radius
+GAP = 150.0                    # spacing between structures
+X_BLOCK = 1300.0               # x of the structures' left ends
 OUT = Path(__file__).resolve().parents[3] / "gds"
 
 
 # ------------------------------------------------------------------ helpers
-def _walk(c: gf.Component, port: gf.Port, steps: list) -> gf.Port:
-    """Continue a waveguide from `port`. steps: ("S", length), ("L",) / ("R",) = 90-degree
-    Euler bend to the left / right. Returns the new end port."""
-    for st in steps:
-        if st[0] == "S":
-            if st[1] <= 1e-9:
-                continue
-            r = c << _straight(st[1])
-            r.connect("o1", port, allow_type_mismatch=True)
-        else:
-            r = c << bend_euler()
-            r.connect("o1", port, allow_type_mismatch=True, mirror=(st[0] == "R"))
-        port = r.ports["o2"]
-    return port
-
-
-def _start(x: float, y: float) -> gf.Port:
-    """A port at (x, y) that a waveguide heading +x connects to."""
-    return gf.Port("p", center=(x, y), width=C["wg_width"], orientation=0, layer=LAYER.WG)
-
-
-def _bend_size() -> float:
-    return C["wg_radius"]                                     # 90-degree Euler footprint (dx = dy)
-
-
-def _bend_length() -> float:
-    return float(bend_euler().info["length"])
-
-
-def _block_io(c: gf.Component, block: gf.Component, y_c: float, label: str) -> None:
-    """Place `block` (optical ports o-left / o-right on rows at the mesh pitch) centred at
-    y_c and connect every row to its own edge coupler on each facet via S-bend fans."""
-    lp = sorted([p for p in block.ports if p.port_type == "optical" and p.orientation == 180], key=lambda p: p.dcenter[1])
-    rp = sorted([p for p in block.ports if p.port_type == "optical" and p.orientation == 0], key=lambda p: p.dcenter[1])
-    ref = c << block
-    ys = [p.dcenter[1] for p in lp]
-    xl = (DIE_L - (rp[0].dcenter[0] - lp[0].dcenter[0])) / 2
-    ref.dmove((xl - lp[0].dcenter[0], y_c - (ys[0] + ys[-1]) / 2))
-    ec = edge_coupler()
-    l_ec = ec.ports["o2"].dcenter[0]
-    for plist, side in ((sorted([p for p in ref.ports if p.port_type == "optical" and p.orientation == 180],
-                                key=lambda p: p.dcenter[1]), -1),
-                        (sorted([p for p in ref.ports if p.port_type == "optical" and p.orientation == 0],
-                                key=lambda p: p.dcenter[1]), 1)):
-        n = len(plist)
-        for k, p in enumerate(plist):
-            fy = y_c + (k - (n - 1) / 2) * FP
-            px, py = p.dcenter
-            if side < 0:
-                e = c << ec
-                e.dmove((0, fy))
-                s = c << _straight(px - FAN_L - l_ec)
-                s.dmove((l_ec, fy))
-                b = c << bend_s(dy=py - fy, length=FAN_L) if abs(py - fy) > 1e-6 else c << _straight(FAN_L)
-                b.dmove((px - FAN_L, fy))
-            else:
-                b = c << bend_s(dy=fy - py, length=FAN_L) if abs(py - fy) > 1e-6 else c << _straight(FAN_L)
-                b.dmove((px, py))
-                s = c << _straight(DIE_L - l_ec - px - FAN_L)
-                s.dmove((px + FAN_L, fy))
-                e = c << ec
-                e.drotate(180)
-                e.dmove((DIE_L, fy))
-    _text(c, label, (DIE_L / 2 - 1500, y_c + 120))
+def _straight(length: float) -> gf.Component:
+    return gf.components.straight(length=length, cross_section=wg())
 
 
 def _text(c, s, xy, size=40):
@@ -113,156 +64,265 @@ def _text(c, s, xy, size=40):
     t.dmove(xy)
 
 
-# ------------------------------------------------------------------ blocks
-def _rows_block(n_rows: int, length: float) -> gf.Component:
-    """n straight rows at the mesh pitch, ports exposed (used for the EC reference)."""
-    b = gf.Component()
-    for i in range(n_rows):
-        r = b << _straight(length)
-        r.dmove((0, i * P))
-        b.add_port(f"l{i}", port=r.ports["o1"])
-        b.add_port(f"r{i}", port=r.ports["o2"])
-    return b
+def _wire(c, x, y0, y1):
+    """Vertical METAL wire of width WIRE at x from y0 to y1."""
+    a, b = sorted((y0, y1))
+    c.add_polygon([(x - WIRE / 2, a), (x + WIRE / 2, a), (x + WIRE / 2, b), (x - WIRE / 2, b)], layer=LAYER.METAL)
 
 
-def _dc_block(length: float, gap: float) -> gf.Component:
-    b = gf.Component()
-    r = b << directional_coupler(length=length, gap=gap)
-    r.dmove((0, P / 2))
-    for name, new in (("o1", "l0"), ("o2", "l1"), ("o4", "r0"), ("o3", "r1")):
-        b.add_port(new, port=r.ports[name])
-    return b
+class Pads:
+    """Places pads with labels and collects the pin map."""
+
+    def __init__(self, c):
+        self.c, self.rows = c, []
+
+    def add(self, x, y, structure, terminal, contact_y):
+        name = f"P{len(self.rows) + 1:03d}"
+        p = self.c << bond_pad()
+        p.dmove((x, y))
+        _wire(self.c, x, contact_y, y)
+        _text(self.c, name, (x + PAD / 2 + 8, y - 12), 25)
+        self.rows.append(dict(pad=name, pad_x=round(x, 1), pad_y=round(y, 1), structure=structure, terminal=terminal))
 
 
-def _mzi_block(n_mzi: int, leads: list, x0: float, y0: float) -> gf.Component:
-    """n_mzi MZIs (as in the mesh) stacked at the mesh pitch; collects the heater leads in
-    absolute die coordinates (block placed with its lower-left row port at (x0, y0))."""
-    b = gf.Component()
-    dc, ps = directional_coupler(), phase_shifter()
-    l_dc, l_ps = dc.ports["o3"].dcenter[0], ps.ports["o2"].dcenter[0]
-    for m in range(n_mzi):
-        ya, yb = 2 * m * P, (2 * m + 1) * P
-        for xo in (0.0, l_dc + l_ps):
-            r = b << dc
-            r.dmove((xo, ya + P / 2))
-        for xo, kind in ((l_dc, "theta"), (2 * l_dc + l_ps, "phi")):
-            h = b << ps
-            h.dmove((xo, yb))
-            s = b << _straight(l_ps)
-            s.dmove((xo, ya))
-            for e in ("e1", "e2"):
-                ex = h.ports[e].dcenter[0]
-                leads.append(dict(col=0, row=2 * m + 1, kind=kind, lead=e, x=x0 + ex, y=y0 + yb, side=1))
-        for row, y in ((2 * m, ya), (2 * m + 1, yb)):
-            b.add_port(f"l{row}", center=(0, y), width=C["wg_width"], orientation=180, layer=LAYER.WG)
-            b.add_port(f"r{row}", center=(2 * l_dc + 2 * l_ps, y), width=C["wg_width"], orientation=0, layer=LAYER.WG)
-    return b
-
-
-# ------------------------------------------------------------------ loop-backs
-def _loopback(c: gf.Component, y_in: float, reach: float, bumps: int = 0, total: float | None = None) -> float:
-    """In at the left facet at y_in, out at y_in + 2 * FP (one fiber skipped).
-    Outgoing arm heading +x, optional `bumps` (each: right, left, left, right = down and back
-    up by 2 bend footprints, plus 20 um), a U-turn up (left, straight, left) at x = reach, and
-    the return arm back to the facet. With `total`, the outgoing straight is set so that the
-    waveguide length (edge couplers excluded) equals `total`. Returns that length."""
+def _fiber(c, fy, x_port, y_port, tag):
+    """Edge coupler at the left facet (y = fy), straight, and S-bend fan to (x_port, y_port)."""
     ec = edge_coupler()
     l_ec = ec.ports["o2"].dcenter[0]
-    R, lb, gap = _bend_size(), _bend_length(), 20.0
-    up = 2 * FP - 2 * R
-    if up < 0:
-        raise ValueError("fibers too close for the U-turn")
-    if total is not None:
-        # length = a + bumps*(4 lb + gap) + 2 lb + up + back,  back = a + bumps*(4R + gap) + R... solved for a
-        span = bumps * (4 * R + gap)
-        # x of the U-turn start = l_ec + a + span; back straight = (l_ec + a + span + R) - l_ec - R ... see below
-        a = (total - bumps * (4 * lb + gap) - 2 * lb - up - span) / 2
-    else:
-        a = reach - l_ec - R - bumps * (4 * R + gap)
-    if a < 0:
-        raise ValueError(f"loop-back does not fit: outgoing straight {a:.0f} um < 0")
-    for y in (y_in, y_in + 2 * FP):
-        e = c << ec
-        e.dmove((0, y))
-    steps = [("S", a)]
-    for _ in range(bumps):
-        steps += [("R",), ("L",), ("L",), ("R",), ("S", gap)]
-    end = _walk(c, _start(l_ec, y_in), steps + [("L",), ("S", up), ("L",)])
-    back = end.dcenter[0] - l_ec
-    _walk(c, end, [("S", back)])
-    return a + bumps * (4 * lb + gap) + 2 * lb + up + back
+    e = c << ec
+    e.dmove((0, fy))
+    s = c << _straight(x_port - IO_FAN - l_ec)
+    s.dmove((l_ec, fy))
+    b = c << bend_s(dy=y_port - fy, length=IO_FAN) if abs(y_port - fy) > 1e-6 else c << _straight(IO_FAN)
+    b.dmove((x_port - IO_FAN, fy))
+    _text(c, tag, (l_ec + 50, fy + 10), 25)
+
+
+def _io_folded(c, ref, y_c, clear_top, label) -> float:
+    """Inputs: the block's left ports to n fibers centred on y_c. Outputs: each right port turns
+    back (concentric 180-degree Euler bends with a common centre, the top row innermost, so rows
+    of any spacing stay nested) above `clear_top`, runs back
+    left above the block, and fans into n more fibers above the inputs. Returns the highest y used."""
+    n = len([p for p in ref.ports if p.name.startswith("l")])
+    lp = [ref.ports[f"l{k + 1}"].dcenter for k in range(n)]
+    rp = [ref.ports[f"r{k + 1}"].dcenter for k in range(n)]
+    for k, (x, y) in enumerate(lp):
+        _fiber(c, y_c + (k - (n - 1) / 2) * FP, x, y, f"in{k + 1}")
+    x_l = lp[0][0]
+    x_turn = rp[0][0] + 20.0
+    y_top_row = rp[-1][1]
+    r0 = max(RB, (clear_top + 40.0 - y_top_row) / 2)
+    ret = []
+    for k, (x, y) in enumerate(rp):
+        rk = r0 + (y_top_row - y)                              # common centre: rows stay nested
+        s = c << _straight(x_turn - x)
+        s.dmove((x, y))
+        u = c << bend_euler_180(radius=rk)
+        u.dmove((x_turn, y))
+        y_ret = y + 2 * rk
+        back = c << _straight(x_turn - x_l)
+        back.dmove((x_l, y_ret))
+        ret.append((k, y_ret))
+    ret.sort(key=lambda t: t[1])                               # lowest return row first
+    y_in_top = y_c + (n - 1) / 2 * FP
+    y_out_c = max(np.mean([y for _, y in ret]), y_in_top + FP + (n - 1) / 2 * FP)
+    for j, (k, y_ret) in enumerate(ret):
+        _fiber(c, y_out_c + (j - (n - 1) / 2) * FP, x_l, y_ret, f"out{k + 1}")
+    top = max(y_out_c + (n - 1) / 2 * FP, ret[-1][1])
+    _text(c, label, (edge_coupler().ports["o2"].dcenter[0] + 50, top + 60), 35)
+    return top + 110
+
+
+def _place(c, block, y_c):
+    """Put a block's left end at X_BLOCK and centre its rows on y_c; returns the reference."""
+    n = len([p for p in block.ports if p.name.startswith("l")])
+    x0 = block.ports["l1"].dcenter[0]
+    y_mid = (block.ports["l1"].dcenter[1] + block.ports[f"l{n}"].dcenter[1]) / 2
+    r = c << block
+    r.dmove((X_BLOCK - x0, y_c - y_mid))
+    return r
+
+
+# ------------------------------------------------------------------ blocks (rows at y = 0 and y = P)
+def _ports(b, xl, xr):
+    for k, y in ((1, 0.0), (2, P)):
+        b.add_port(f"l{k}", center=(xl, y), width=C["wg_width"], orientation=180, layer=LAYER.WG)
+        b.add_port(f"r{k}", center=(xr, y), width=C["wg_width"], orientation=0, layer=LAYER.WG)
+
+
+def dc_block(length: float, gap: float) -> gf.Component:
+    b = gf.Component()
+    d = b << directional_coupler(length=length, gap=gap)
+    d.dmove((0, P / 2))
+    _ports(b, 0.0, d.ports["o3"].dcenter[0])
+    return b
+
+
+def _detour_dy(extra: float, ls: float) -> float:
+    """S-bend height so that an up-and-back detour (two S-bends of length ls) adds `extra` um."""
+    lo, hi = 1.0, ls**2 / (2 * np.pi * C["wg_radius_min"])     # hi: tightest S-bend allowed
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if 2 * (bend_s(dy=mid, length=ls).info["path_length"] - ls) < extra:
+            lo = mid
+        else:
+            hi = mid
+    if hi - lo > 1e-3 or abs(2 * (bend_s(dy=lo, length=ls).info["path_length"] - ls) - extra) > 0.01:
+        raise ValueError(f"a detour of {extra} um does not fit in S-bends of {ls} um")
+    return round((lo + hi) / 2, 3)
+
+
+def umzi_block(extra: float) -> tuple[gf.Component, float]:
+    """Two design couplers; the upper arm makes a detour up and back that adds `extra` um."""
+    b = gf.Component()
+    dc = directional_coupler()
+    l_dc = dc.ports["o3"].dcenter[0]
+    ls, flat = 400.0, 100.0
+    dy = _detour_dy(extra, ls)
+    span = 2 * ls + flat
+    for x in (0.0, l_dc + span):
+        r = b << dc
+        r.dmove((x, P / 2))
+    s = b << _straight(span)
+    s.dmove((l_dc, 0))
+    up = b << bend_s(dy=dy, length=ls)
+    up.dmove((l_dc, P))
+    s = b << _straight(flat)
+    s.dmove((l_dc + ls, P + dy))
+    dn = b << bend_s(dy=-dy, length=ls)
+    dn.dmove((l_dc + ls + flat, P + dy))
+    _ports(b, 0.0, 2 * l_dc + span)
+    return b, dy
+
+
+def heater_mzi_block(length: float, trench: bool = True) -> tuple[gf.Component, dict]:
+    """Design coupler, heater on the upper arm (straight lower arm), design coupler.
+    Returns the block and the heater's contact positions (block coordinates)."""
+    b = gf.Component()
+    dc, ps = directional_coupler(), phase_shifter(length=length, trench=trench)
+    l_dc, l_ps = dc.ports["o3"].dcenter[0], ps.ports["o2"].dcenter[0]
+    for x in (0.0, l_dc + l_ps):
+        r = b << dc
+        r.dmove((x, P / 2))
+    h = b << ps
+    h.dmove((l_dc, P))
+    s = b << _straight(l_ps)
+    s.dmove((l_dc, 0))
+    _ports(b, 0.0, 2 * l_dc + l_ps)
+    return b, {e: h.ports[e].dcenter for e in ("e1", "e2")}
+
+
+def xtalk_block(spacing: float, trench: bool = True) -> tuple[gf.Component, dict]:
+    """Two heated MZIs (1000 um heaters), the upper one shifted so the heaters are `spacing`
+    apart; the upper MZI's unheated arm lies between the heaters, as in the mesh."""
+    b = gf.Component()
+    one, cts = heater_mzi_block(1000.0, trench)
+    lo = b << one
+    hi = b << one
+    hi.dmove((0, spacing))                        # heaters at y = P and y = P + spacing; the upper
+                                                  # MZI's unheated arm (y = spacing) lies between
+    xl, xr = one.ports["l1"].dcenter[0], one.ports["r1"].dcenter[0]
+    for k, y in enumerate((0.0, P, spacing, spacing + P), start=1):
+        b.add_port(f"l{k}", center=(xl, y), width=C["wg_width"], orientation=180, layer=LAYER.WG)
+        b.add_port(f"r{k}", center=(xr, y), width=C["wg_width"], orientation=0, layer=LAYER.WG)
+    contacts = {("victim", e): cts[e] for e in ("e1", "e2")}
+    contacts.update({("aggressor", e): (cts[e][0], cts[e][1] + spacing) for e in ("e1", "e2")})
+    return b, contacts
 
 
 # ------------------------------------------------------------------ die
 @gf.cell
 def sin_test_die() -> gf.Component:
     c = gf.Component()
-    y = -DIE_W / 2 + 500
-    info = []
+    pads = Pads(c)
+    top = -DIE_W / 2 + 300.0                                   # highest y used so far
+    n = 0
 
-    # EC reference
-    _block_io(c, _rows_block(2, 2000), y + FP / 2, "EC_REF: 2 x edge coupler + 10 mm")
-    info.append(("EC_REF", y))
-    y += 2 * FP + 200
+    def row(label):
+        nonlocal n
+        n += 1
+        return f"{n}. {label}"
 
-    # cutback
-    for reach in (1600, 3600, 6600, 9600):
-        L = _loopback(c, y, reach)
-        _text(c, f"CUTBACK L={L / 1000:.1f} mm", (300, y + 2 * FP + 40), 30)
-        y += 2 * FP + 150
+    def start(n_rows, below=0.0):
+        """y_c of the next structure: its fibers and anything below it clear the previous one."""
+        return top + GAP + max((n_rows - 1) / 2 * FP, below)
 
-    # bends, same length
-    total = 16000.0
-    for nb in (0, 2, 4, 8):
-        y += 2 * _bend_size() + 20 if nb else 0                   # bumps go down by 2R
-        L = _loopback(c, y, 0, bumps=nb, total=total)
-        _text(c, f"BENDS n90={4 * nb + 2} L={L / 1000:.2f} mm", (300, y + 2 * FP + 40), 30)
-        y += 2 * FP + 150
+    # --- directional couplers
+    for length in (0.0, 80.0, C["dc_length"], 240.0, 400.0):
+        y = start(2)
+        r = _place(c, dc_block(length, C["dc_gap"]), y)
+        top = _io_folded(c, r, y, y + P / 2 + 10, row(f"DC-L  L = {length:g} um  gap = {C['dc_gap']:g} um"))
+    for gap in (1.05, 1.20):
+        y = start(2)
+        r = _place(c, dc_block(C["dc_length"], gap), y)
+        top = _io_folded(c, r, y, y + P / 2 + 10, row(f"DC-G  L = {C['dc_length']:g} um  gap = {gap:g} um"))
+    for extra in (100.0, 200.0):
+        blk, dy = umzi_block(extra)
+        y = start(2)
+        r = _place(c, blk, y)
+        top = _io_folded(c, r, y, y + P / 2 + dy + 10, row(f"UMZI  dL = {extra:g} um"))
 
-    # directional couplers
-    y += 100
-    for length, gap in ((147.3, C["dc_gap"]), (C["dc_length"], C["dc_gap"]), (167.3, C["dc_gap"]),
-                        (C["dc_length"], 1.05), (C["dc_length"], 1.10)):
-        _block_io(c, _dc_block(length, gap), y, f"DC L={length:g} gap={gap:g}")
-        y += FP + 200
+    # --- heated MZIs: pads below the structure, outputs return above it
+    below = P / 2 + PAD_OFF + PAD / 2
+    for length, trench in ((250.0, True), (1000.0, True), (2000.0, True), (1000.0, False)):
+        blk, cts = heater_mzi_block(length, trench)
+        y = start(2, below)
+        r = _place(c, blk, y)
+        name = row(f"MZI-H  heater {length:g} um{'' if trench else '  no trench'}")
+        dx, dy_ = r.dcenter[0] - blk.dcenter[0], r.dcenter[1] - blk.dcenter[1]
+        for e, term in (("e1", "left"), ("e2", "right")):
+            x, yy = cts[e][0] + dx, cts[e][1] + dy_
+            pads.add(x, y - P / 2 - PAD_OFF, name, f"heater {term}", yy)
+        top = _io_folded(c, r, y, y + P / 2 + 20, name)
 
-    # MZI and crosstalk pair, with pads on the top edge
-    leads = []
-    for n_mzi, label in ((1, "MZI"), (2, "XTALK")):
-        y += 150
-        blk_probe = _mzi_block(n_mzi, [], 0, 0)
-        w = blk_probe.ports[f"r0"].dcenter[0]
-        x0 = (DIE_L - w) / 2
-        y0 = y - (2 * n_mzi - 1) * P / 2
-        blk = _mzi_block(n_mzi, leads, x0, y0)
-        _block_io(c, blk, y, label)
-        y += (2 * n_mzi) * FP / 2 + 200
-    for d in leads:
-        d["side"] = 1
-    assign_lanes(leads)
-    y_top = max(d["y"] for d in leads) + 30                 # wires turn above the highest heater
-    pad_row = DIE_W / 2 - 250
-    if y_top + 300 + len(leads) * 25 > pad_row - 100:
-        raise ValueError("no room between the MZIs and the pad row")
-    pins = route(c, leads, x_center=DIE_L / 2, pad_y=pad_row - y_top, y0=y_top - 250)
+    # --- crosstalk pairs: victim pads below, aggressor pads above, outputs return above the pads
+    for spacing, trench in ((40.0, True), (160.0, True), (40.0, False)):
+        blk, cts = xtalk_block(spacing, trench)
+        y = start(4, spacing / 2 + below)
+        r = _place(c, blk, y)
+        name = row(f"XT  heaters {spacing:g} um apart{'' if trench else '  no trench'}")
+        dx, dy_ = r.dcenter[0] - blk.dcenter[0], r.dcenter[1] - blk.dcenter[1]
+        pad_top = y
+        for (who, e), (x, yy) in cts.items():
+            term = f"{who} heater {'left' if e == 'e1' else 'right'}"
+            ypad = (yy + dy_ - P - PAD_OFF) if who == "victim" else (yy + dy_ + PAD_OFF)
+            pads.add(x + dx, ypad, name, term, yy + dy_)
+            pad_top = max(pad_top, ypad + PAD / 2)
+        top = _io_folded(c, r, y, pad_top + 20, name)
+
+    # --- Kelvin structure: heater strip, current pads below, voltage taps above
+    name = row("KELVIN  heater 1000 um  taps 500 um apart")
+    y = top + GAP + PAD_OFF + PAD / 2
+    hw, L, x0 = C["heater_width"], 1000.0, X_BLOCK + 500.0
+    c.add_polygon([(x0 - 20, y - hw / 2), (x0 + L + 20, y - hw / 2), (x0 + L + 20, y + hw / 2), (x0 - 20, y + hw / 2)],
+                  layer=LAYER.HEATER)
+    for xc, term in ((x0 - 10, "current +"), (x0 + L + 10, "current -")):
+        c.add_polygon([(xc - 10, y - 10), (xc + 10, y - 10), (xc + 10, y + 10), (xc - 10, y + 10)], layer=LAYER.METAL)
+        pads.add(xc, y - PAD_OFF, name, term, y)
+    for xc, term in ((x0 + 250, "voltage +"), (x0 + 750, "voltage -")):
+        c.add_polygon([(xc - 2.5, y - hw / 2), (xc + 2.5, y - hw / 2), (xc + 2.5, y + 10), (xc - 2.5, y + 10)],
+                      layer=LAYER.METAL)                            # 5 um tap across the strip
+        pads.add(xc, y + PAD_OFF, name, term, y + 5)
+    _text(c, name, (x0 - 500, y - PAD_OFF - PAD / 2 - 60), 35)
+    y += PAD_OFF + PAD / 2
+
+    if y > DIE_W / 2 - 200:
+        raise ValueError(f"structures reach y = {y:.0f}, beyond the die")
     c.add_polygon([(0, -DIE_W / 2), (DIE_L, -DIE_W / 2), (DIE_L, DIE_W / 2), (0, DIE_W / 2)], layer=LAYER.FLOORPLAN)
-    for x in (0, DIE_L):
-        c.add_polygon([(x - 0.5, -DIE_W / 2), (x + 0.5, -DIE_W / 2), (x + 0.5, DIE_W / 2), (x - 0.5, DIE_W / 2)],
-                      layer=LAYER.FACET)
-    _text(c, "SIN_DEMO test die 928 nm", (DIE_L - 3000, -DIE_W / 2 + 150), 100)
-    c.info["pins"] = len(pins)
-    c.info["top_y"] = y
-    if y > DIE_W / 2 - 600:
-        raise ValueError(f"structures reach y = {y:.0f}, too close to the pad row")
+    c.add_polygon([(-0.5, -DIE_W / 2), (0.5, -DIE_W / 2), (0.5, DIE_W / 2), (-0.5, DIE_W / 2)], layer=LAYER.FACET)
+    _text(c, "SIN_DEMO test die  928 nm", (800, -DIE_W / 2 + 120), 80)
+    c.info["pads"] = len(pads.rows)
+    c.info["structures"] = n
+    c.info["top_y"] = round(y, 1)
     OUT.mkdir(exist_ok=True)
     with open(OUT / "sin_test_die_pinmap.csv", "w", newline="") as f:
-        wr = csv.DictWriter(f, fieldnames=list(pins[0]))
-        wr.writeheader()
-        wr.writerows(pins)
+        w = csv.DictWriter(f, fieldnames=list(pads.rows[0]), lineterminator="\n")
+        w.writeheader()
+        w.writerows(pads.rows)
     return c
 
 
 if __name__ == "__main__":
     die = sin_test_die()
     path = die.write_gds(OUT / "sin_test_die.gds")
-    print("wrote", path, "|", die.info["pins"], "pads | structures up to y =", round(die.info["top_y"]))
+    print("wrote", path, "|", dict(die.info))
