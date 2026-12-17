@@ -29,6 +29,8 @@ Run from the repository root:
     uv run --group sim python -m simulations.sin.heater thermal             # cloud run
     uv run --group sim python -m simulations.sin.heater phase               # local, uses the saved maps
     uv run --group sim python -m simulations.sin.heater phase --test        # pipeline check, analytic map
+    uv run --group sim python -m simulations.sin.heater thermal-local       # free cross-check (finite volumes)
+    uv run --group sim python -m simulations.sin.heater phase --source local
 """
 
 from __future__ import annotations
@@ -204,7 +206,7 @@ def heated_dneff(dt) -> tuple[float, float, float]:
     return n[1] - n[0], float(dt(np.array([0.0]), np.array([0.0]))), t_mode
 
 
-def run_phase(test: bool) -> pd.DataFrame:
+def run_phase(test: bool, source: str = "cloud") -> pd.DataFrame:
     wl = C["wavelength"]
     L = C.get("heater_length", 1000.0)
     rho = C.get("heater_resistivity", 2.0e-7)          # ohm m
@@ -214,6 +216,11 @@ def run_phase(test: bool) -> pd.DataFrame:
         name = case_name(c)
         if test:
             dt = analytic_temperature(c["clad"], c["hw"])
+        elif source == "local":
+            if not (OUT / f"{name}_fv.npz").exists():
+                print(f"{name}: no local heat result, skipped")
+                continue
+            dt = load_fv(name)
         elif not (OUT / f"{name}.hdf5").exists():
             print(f"{name}: no heat result, skipped")
             continue
@@ -238,16 +245,16 @@ def run_phase(test: bool) -> pd.DataFrame:
                          crosstalk_50um=float(np.interp(50, y, profiles[name])),
                          crosstalk_127um=float(np.interp(127, y, profiles[name]))))
     df = pd.DataFrame(rows)
-    tag = "_test" if test else ""
+    tag = "_test" if test else ("_local" if source == "local" else "")
     df.to_csv(OUT / f"heater_phase{tag}.csv", index=False)
     pd.DataFrame(dict(y_um=y, **profiles)).to_csv(OUT / f"crosstalk_profiles{tag}.csv", index=False)
     print(df.drop(columns=["clad", "box", "hw", "trench"]).round(4).to_string(index=False))
     if not test and len(df):
-        plot_phase(df, y, profiles)
+        plot_phase(df, y, profiles, tag)
     return df
 
 
-def plot_phase(df: pd.DataFrame, y: np.ndarray, profiles: dict) -> None:
+def plot_phase(df: pd.DataFrame, y: np.ndarray, profiles: dict, tag: str = "") -> None:
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.2))
     base = df[(df.hw == HEATER_W) & ~df.trench]
     for b, g in base.groupby("box"):
@@ -268,8 +275,105 @@ def plot_phase(df: pd.DataFrame, y: np.ndarray, profiles: dict) -> None:
     ax[2].set(xlabel="Heater width (µm)", ylabel="P$_π$ (mW)", title="Heater width (cladding 5, oxide 8 µm)")
     ax2.set_ylabel("V$_π$ (V)")
     fig.tight_layout()
-    fig.savefig(OUT / "heater_phase.png", dpi=150)
+    fig.savefig(OUT / f"heater_phase{tag}.png", dpi=150)
     plt.close(fig)
+
+
+# ----------------------------------------------------------------------------------
+# Local cross-check: 2D finite-volume heat solver (free)
+# ----------------------------------------------------------------------------------
+def _axis(points: list[float], lo: float, hi: float, fine: float, coarse: float, fine_zone: tuple) -> np.ndarray:
+    """Cell boundaries from lo to hi: `fine` spacing inside fine_zone, `coarse` outside,
+    with every key point in `points` on a boundary."""
+    a, b = fine_zone
+    segs = [np.arange(lo, a, coarse), np.arange(a, b, fine), np.arange(b, hi, coarse), [hi]]
+    x = np.unique(np.round(np.concatenate(segs + [np.asarray(points, float)]), 6))
+    return x[(x >= lo) & (x <= hi)]
+
+
+def fv_temperature(clad: float, box: float, hw: float, trench: bool):
+    """Same model as heat_sim (heater power P_LIN, Si bottom at T0, other faces adiabatic),
+    solved by finite volumes on a rectilinear grid. Returns dt(y, z) and the grid map."""
+    import scipy.sparse as sp
+    import scipy.sparse.linalg as spla
+    from scipy.interpolate import RegularGridInterpolator
+
+    z_clad_top = sc.stripe_z()[1][1] + clad
+    z_si = sc.core_bottom() - box
+    z_min, z_max = z_si - SI_T, z_clad_top + HEATER_T + 1.0
+    o, w = TRENCH["offset"], TRENCH["width"]
+    ykeys = [-hw / 2, hw / 2] + ([-o - w, -o, o, o + w] if trench else [])
+    yb = _axis(ykeys, -Y_HALF, Y_HALF, 0.1, 2.0, (-40.0, 40.0))
+    zkeys = [z_si, z_clad_top, z_clad_top + HEATER_T] + list(np.linspace(z_clad_top, z_clad_top + HEATER_T, 4))
+    zb = _axis(zkeys, z_min, z_max, 0.1, 2.0, (z_si - 4.0, z_max))
+    yc, zc = (yb[1:] + yb[:-1]) / 2, (zb[1:] + zb[:-1]) / 2
+    dy, dz = np.diff(yb), np.diff(zb)
+    Y, Z = np.meshgrid(yc, zc, indexing="ij")
+    k = np.full(Y.shape, K_SIO2)
+    k[Z < z_si] = K_SI
+    k[Z > z_clad_top] = K_AIR
+    heater = (np.abs(Y) < hw / 2) & (Z > z_clad_top) & (Z < z_clad_top + HEATER_T)
+    k[heater] = K_PT
+    if trench:
+        k[(np.abs(Y) > o) & (np.abs(Y) < o + w) & (Z > z_si) & (Z < z_clad_top)] = K_AIR
+    q = np.zeros(Y.shape)
+    q[heater] = P_LIN / (hw * HEATER_T)
+    q *= dy[:, None] * dz[None, :] * P_LIN / np.sum(q * dy[:, None] * dz[None, :])  # exact total power
+
+    ny, nz = Y.shape
+    idx = np.arange(ny * nz).reshape(ny, nz)
+    rows, cols, vals = [], [], []
+    diag = np.zeros(ny * nz)
+    # y-faces
+    g = dz[None, :] / (dy[:-1, None] / 2 / k[:-1] + dy[1:, None] / 2 / k[1:])
+    for a, b_ in ((idx[:-1], idx[1:]),):
+        rows += [a.ravel(), b_.ravel()]
+        cols += [b_.ravel(), a.ravel()]
+        vals += [-g.ravel(), -g.ravel()]
+        np.add.at(diag, a.ravel(), g.ravel())
+        np.add.at(diag, b_.ravel(), g.ravel())
+    # z-faces
+    g = dy[:, None] / (dz[None, :-1] / 2 / k[:, :-1] + dz[None, 1:] / 2 / k[:, 1:])
+    a, b_ = idx[:, :-1], idx[:, 1:]
+    rows += [a.ravel(), b_.ravel()]
+    cols += [b_.ravel(), a.ravel()]
+    vals += [-g.ravel(), -g.ravel()]
+    np.add.at(diag, a.ravel(), g.ravel())
+    np.add.at(diag, b_.ravel(), g.ravel())
+    # bottom face held at T0 (dt = 0)
+    np.add.at(diag, idx[:, 0], dy * k[:, 0] / (dz[0] / 2))
+    A = sp.csr_matrix((np.concatenate(vals + [diag]),
+                       (np.concatenate(rows + [np.arange(ny * nz)]), np.concatenate(cols + [np.arange(ny * nz)]))),
+                      shape=(ny * nz, ny * nz))
+    t = spla.spsolve(A.tocsc(), q.ravel()).reshape(ny, nz)
+    interp = RegularGridInterpolator((yc, zc), t, bounds_error=False, fill_value=None)
+
+    def dt(y, z):
+        yy, zz = np.meshgrid(np.atleast_1d(y), np.atleast_1d(z), indexing="ij")
+        return np.squeeze(interp(np.stack([yy.ravel(), zz.ravel()], axis=1)).reshape(yy.shape))
+
+    return dt, (yc, zc, t)
+
+
+def run_thermal_local() -> None:
+    for c in CASES:
+        name = case_name(c)
+        _, (yc, zc, t) = fv_temperature(**c)
+        np.savez_compressed(OUT / f"{name}_fv.npz", y=yc, z=zc, dt=t)
+        print(f"{name}: dT max {t.max():.1f} K at P' = {P_LIN * 1e6:.0f} mW/mm", flush=True)
+
+
+def load_fv(name: str):
+    from scipy.interpolate import RegularGridInterpolator
+
+    f = np.load(OUT / f"{name}_fv.npz")
+    interp = RegularGridInterpolator((f["y"], f["z"]), f["dt"], bounds_error=False, fill_value=None)
+
+    def dt(y, z):
+        yy, zz = np.meshgrid(np.atleast_1d(y), np.atleast_1d(z), indexing="ij")
+        return np.squeeze(interp(np.stack([yy.ravel(), zz.ravel()], axis=1)).reshape(yy.shape))
+
+    return dt
 
 
 # ----------------------------------------------------------------------------------
@@ -319,14 +423,18 @@ def run_metal() -> pd.DataFrame:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["thermal", "phase", "metal"])
+    ap.add_argument("step", choices=["thermal", "thermal-local", "phase", "metal"])
+    ap.add_argument("--source", choices=["cloud", "local"], default="cloud",
+                    help="phase: temperature maps from Tidy3D (cloud) or the local finite-volume solver")
     ap.add_argument("--estimate", action="store_true")
     ap.add_argument("--test", action="store_true", help="phase: run the pipeline on an analytic temperature map")
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
     if args.step == "thermal":
         run_thermal(args.estimate)
+    elif args.step == "thermal-local":
+        run_thermal_local()
     elif args.step == "phase":
-        run_phase(args.test)
+        run_phase(args.test, args.source)
     else:
         run_metal()
