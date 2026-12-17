@@ -73,5 +73,9 @@ class LAYER(LayerMap):
     DEVREC: Layer = (103, 0)
     """Device recognition layer (device boundaries). Not intended for fabrication."""
 
+    WG_NARROW: Layer = (105, 0)
+    """Marks where waveguides may be narrower than the normal minimum width (tapers to
+    edge-coupler tips). Inside it the DRC uses drc_wg_min_width_taper. Not fabricated."""
+
     FLOORPLAN: Layer = (104, 0)
     """Chip floorplan layer (chip boundary, regions). Not intended for fabrication."""

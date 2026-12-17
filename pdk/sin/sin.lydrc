@@ -18,10 +18,12 @@
 report("SIN_DEMO DRC", $report)
 
 WG = input(1, 0)
+WG_NARROW = input(105, 0)
 HEATER = input(10, 0)
 METAL = input(11, 0)
 
-WG.width(0.8.um, angle_limit(80)).output("WG.W.1", "WG width &lt; 0.8 um")
+WG.not(WG_NARROW).width(0.8.um, angle_limit(80)).output("WG.W.1", "WG width &lt; 0.8 um")
+WG.and(WG_NARROW).width(0.2.um, angle_limit(80)).output("WG.W.2", "WG width &lt; 0.2 um")
 WG.space(1.0.um, angle_limit(80)).output("WG.S.1", "WG space &lt; 1.0 um")
 HEATER.width(2.0.um, angle_limit(80)).output("HEATER.W.1", "HEATER width &lt; 2.0 um")
 HEATER.space(5.0.um, angle_limit(80)).output("HEATER.S.1", "HEATER space &lt; 5.0 um")

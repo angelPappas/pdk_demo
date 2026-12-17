@@ -26,9 +26,10 @@ from .layers import LAYER
 
 ANGLE = CONSTANTS["drc_angle_limit"]
 
-# (rule name, layer name, kind, limit in um)
+# (rule name, layer name, kind, limit in um[, region: "outside"/"inside" WG_NARROW])
 RULES = [
-    ("WG.W.1", "WG", "width", CONSTANTS["drc_wg_min_width"]),
+    ("WG.W.1", "WG", "width", CONSTANTS["drc_wg_min_width"], "outside"),
+    ("WG.W.2", "WG", "width", CONSTANTS["drc_wg_min_width_taper"], "inside"),
     ("WG.S.1", "WG", "space", CONSTANTS["drc_wg_min_space"]),
     ("HEATER.W.1", "HEATER", "width", CONSTANTS["drc_heater_min_width"]),
     ("HEATER.S.1", "HEATER", "space", CONSTANTS["drc_heater_min_space"]),
@@ -41,13 +42,16 @@ RULES = [
 def write_drc_deck(path: str | Path = "sin.lydrc") -> Path:
     """Write the rules above as a KLayout DRC macro (.lydrc)."""
     lines = ["# SIN_DEMO design rules (values from constants.csv)", 'report("SIN_DEMO DRC", $report)', ""]
-    for name in ("WG", "HEATER", "METAL"):
+    for name in ("WG", "WG_NARROW", "HEATER", "METAL"):
         layer, dtype = getattr(LAYER, name)
         lines.append(f"{name} = input({layer}, {dtype})")
     lines.append("")
-    for rule, layer, kind, limit in RULES:
+    for rule, layer, kind, limit, *where in RULES:
+        src = layer
+        if where:
+            src = f"{layer}.{'not' if where[0] == 'outside' else 'and'}(WG_NARROW)"
         lines.append(
-            f'{layer}.{kind}({limit}.um, angle_limit({ANGLE:g})).output("{rule}", "{layer} {kind} < {limit} um")'
+            f'{src}.{kind}({limit}.um, angle_limit({ANGLE:g})).output("{rule}", "{layer} {kind} < {limit} um")'
         )
     script = "\n".join(lines).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     xml = (
@@ -74,13 +78,17 @@ def check(component: gf.Component) -> dict[str, int]:
     top = ly.top_cell()
     dbu = ly.dbu
     result = {}
-    for rule, layer, kind, limit in RULES:
+    ln = ly.find_layer(*LAYER.WG_NARROW)
+    narrow = kdb.Region(top.begin_shapes_rec(ln)) if ln is not None else kdb.Region()
+    for rule, layer, kind, limit, *where in RULES:
         li = ly.find_layer(*getattr(LAYER, layer))
         if li is None:
             result[rule] = 0
             continue
         region = kdb.Region(top.begin_shapes_rec(li))
         region.merge()
+        if where:
+            region = region - narrow if where[0] == "outside" else region & narrow
         d = round(limit / dbu)
         fn = region.width_check if kind == "width" else region.space_check
         result[rule] = fn(d, False, kdb.Region.Projection, ANGLE).count()
@@ -95,6 +103,7 @@ if __name__ == "__main__":
     from .cells.bend_euler import bend_euler, bend_euler_180
     from .cells.bend_s import bend_s
     from .cells.directional_coupler import directional_coupler
+    from .cells.edge_coupler import edge_coupler
     from .cells.straight import straight
 
     cells = {
@@ -103,6 +112,7 @@ if __name__ == "__main__":
         "bend_euler_180": bend_euler_180(),
         "bend_s": bend_s(),
         "directional_coupler": directional_coupler(),
+        "edge_coupler": edge_coupler(),
         "metal route": gf.components.straight(length=200, cross_section=metal_routing()),
         "BAD: 0.5 um wg": gf.components.straight(length=200, cross_section=wg(width=0.5)),
         "BAD: 2 um metal": gf.components.straight(length=200, cross_section=metal_routing(width=2)),

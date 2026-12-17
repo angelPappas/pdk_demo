@@ -12,6 +12,7 @@ _COLORS = {
     "PAD_OPEN": "#FAC775",
     "DEEP_TRENCH": "#5F5E5A",
     "FACET": "#E24B4A",
+    "WG_NARROW": "#B4B2A9",
     "TEXT": "#444441",
     "FLOORPLAN": "#888780",
 }

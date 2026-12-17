@@ -31,3 +31,7 @@ heater_width,6.0,um,Heater width (ASSUMED start value; swept in the task 17 heat
 heater_thickness,0.15,um,Heater metal thickness (ASSUMED: Pt thin film)
 heater_length,1000.0,um,Heater length (as the reference chips: Pt 1 mm)
 heater_resistivity,2.0e-7,ohm m,Heater film resistivity (ASSUMED: thin-film Pt is ~2x bulk 1.06e-7)
+ec_taper_length,600.0,um,Edge coupler: linear taper length tip -> wg_width (task 14 EME: 0.29 dB at 928 nm; 300/900 um: 0.44/0.18 dB; a two-section taper is a later optimization)
+ec_overhang,10.0,um,Edge coupler: straight tip section beyond the facet line (dicing/polishing tolerance)
+ec_loss_db,0.69,dB,Edge coupler: expected loss per facet at 928 nm (0.40 fiber overlap + 0.29 taper)
+drc_wg_min_width_taper,0.2,um,DRC: minimum WG width inside WG_NARROW (edge-coupler tips; ASSUMED lithography limit)
