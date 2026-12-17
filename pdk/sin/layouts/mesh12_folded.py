@@ -272,6 +272,8 @@ def mesh12_folded() -> gf.Component:
             s.dmove((l_ec, fy))
             b = c << bend_s(dy=ry - fy, length=IO_FAN)
             b.dmove((x_band - IO_FAN, fy))
+            t = c << gf.components.text(text=str(i), size=40, layer=LAYER.TEXT)
+            t.dmove((l_ec + 50, fy + 12))                      # mode number above its fiber waveguide
             io.append(dict(mode=i, port="in" if sgn > 0 else "out", fiber_y=round(fy, 2),
                            fan_length=float(b.cell.info["path_length"]), lead_straight=x_band - IO_FAN - l_ec))
 
