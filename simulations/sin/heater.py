@@ -139,16 +139,37 @@ def run_thermal(estimate: bool) -> None:
 # ----------------------------------------------------------------------------------
 # Phase from the temperature map (local)
 # ----------------------------------------------------------------------------------
+def tri_interpolator(points: np.ndarray, cells: np.ndarray, values: np.ndarray):
+    """Function (y, z) -> value on the grid y x z, linear inside the triangle mesh and
+    nearest-node outside it. Built once, so each call is vectorised (fast)."""
+    import matplotlib.tri as mtri
+    from scipy.spatial import cKDTree
+
+    tri = mtri.Triangulation(points[:, 0], points[:, 1], cells)
+    lin = mtri.LinearTriInterpolator(tri, values)
+    tree = cKDTree(points)
+
+    def f(y, z):
+        yy, zz = np.meshgrid(np.atleast_1d(y), np.atleast_1d(z), indexing="ij")
+        out = np.ma.filled(lin(yy, zz).astype(float), np.nan)
+        bad = ~np.isfinite(out)
+        if bad.any():
+            out[bad] = values[tree.query(np.column_stack([yy[bad], zz[bad]]))[1]]
+        return np.squeeze(out)
+
+    return f
+
+
 def load_temperature(name: str):
-    """Function (y, z) -> temperature rise over T0 (K), from a saved heat result."""
+    """Function (y, z) -> temperature rise over T0 (K), from a saved Tidy3D heat result.
+    The heat solver's result lives on a triangle mesh; interpolating it point by point with
+    Tidy3D took ~15 min per map, so one interpolator is built from the mesh instead."""
     data = td.HeatChargeSimulationData.from_file(str(OUT / f"{name}.hdf5"))
     t = data["T"].temperature
-
-    def dt(y, z):
-        v = t.interp(x=0.0, y=np.asarray(y), z=np.asarray(z), fill_value="extrapolate")
-        return np.squeeze(np.asarray(v.values)) - T0
-
-    return dt
+    pts = np.asarray(t.points.values, dtype=float)
+    cells = np.asarray(t.cells.values, dtype=int)
+    vals = np.asarray(t.values.values, dtype=float).ravel() - T0
+    return tri_interpolator(pts, cells, vals)
 
 
 def analytic_temperature(clad: float, hw: float):
@@ -173,13 +194,15 @@ def heated_dneff(dt) -> tuple[float, float, float]:
     grid = sc.frozen_grid(ms0)
     g = ms0.simulation.grid
     ys, zs = np.asarray(g.centers.y), np.asarray(g.centers.z)
+    ys = np.concatenate([[ys[0] - 2.0], ys, [ys[-1] + 2.0]])    # pad: data must cover the boxes below
+    zs = np.concatenate([[zs[0] - 2.0], zs, [zs[-1] + 2.0]])
     t_map = np.asarray(dt(ys, zs)).reshape(len(ys), len(zs))
     f = sc.freq()
 
     def structs(scale):
         out = []
         n_ox, n_sin = sc.index(sc.SIO2), sc.index(sc.SIN)
-        bounds = ((-1, ys[0] - 1, zs[0] - 1), (1, ys[-1] + 1, zs[-1] + 1))
+        bounds = ((-1, ys[0] + 1, zs[0] + 1), (1, ys[-1] - 1, zs[-1] - 1))   # inside the padded data
 
         def medium(n0, dndt):
             eps = (n0 + dndt * scale * t_map) ** 2
